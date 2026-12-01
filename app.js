@@ -19135,12 +19135,15 @@ async function syncDecoPhotos(getter) {
         console.error("ヘッダー・アイコンの控えを作れませんでした", e);
     }
 }
-/* 記録の写真の大きさと画質（2.20.4〜）。長辺720px・画質0.6。
-   iPhone は webp を書き出せず JPEG になるので、1枚およそ40〜80KB。
-   2.20.3 までは 900px・0.72 で、iPhone では1枚 80〜270KB になっていた。
-   **これ以上大きくしないこと。** 端末の保存できる量とバックアップの重さにすぐ効く */
-const PHOTO_SIDE = 720;
-const PHOTO_Q = 0.6;
+/* 記録の写真の大きさと画質（10.65.0〜）。長辺960px・画質0.58。
+   iPhone は webp を書き出せず JPEG になるので、1枚およそ55〜110KB（webp の端末はもっと軽い）。
+   画面いっぱいに開いても粗さが目立ちにくく、重さは 720px のころの1.4倍ほどに収まる塩梅。
+   経緯：2.20.3 までは 900px・0.72（iPhone で1枚 80〜270KB）。2.20.4〜10.63.0 は 720px・0.6（40〜80KB）で粗かった。
+   10.64.0 で 1080px・0.6（80〜160KB）にしたが重いと言われ、10.65.0 でここへ下げた（持ち主の依頼）。
+   **これ以上大きくしないこと。** 端末の保存できる量・バックアップ・ドライブの写真のまとめ（4MB）の重さにすぐ効く。
+   すでに入っている写真は作り直さない（元の写真が残っていないので、上げても良くならない） */
+const PHOTO_SIDE = 960;
+const PHOTO_Q = 0.58;
 /* ヘッダー・アイコンの画質（2.20.4〜）。大きさ（アイコン480px・帯1200px）は変えない。
    **アイコンの大きさを下げないこと。** フォルダの札は携帯でも2列で、絵が幅160pxほどに出る */
 const DECO_Q = 0.65;
@@ -19350,8 +19353,8 @@ async function askPersist() {
     catch (err) { /* 使えない端末は、そのまま */ }
     return false;
 }
-/* 写真1枚のおよその重さ（長辺720px・画質0.6）。目安を出すのに使う */
-const PHOTO_BYTES = 70 * 1024;
+/* 写真1枚のおよその重さ（長辺960px・画質0.58）。目安を出すのに使う */
+const PHOTO_BYTES = 90 * 1024;
 /* ============================================================
    バックアップの圧縮（2.20.4〜）
    写真は文字（base64）で入っているので、gzip で2〜3割軽くなる。
@@ -23853,6 +23856,10 @@ function ChecklistEditor({ items, onChange }) {
 function ImagesField({ images, onChange, onError }) {
     const fileRef = (0, react_1.useRef)(null);
     const [busy, setBusy] = (0, react_1.useState)(false);
+    const [photo, setPhoto] = (0, react_1.useState)(null); // 大きく見ている写真の番号（10.65.0〜）
+    /* ✕で外した時刻。外した直後に遅れて届く click（引継書 6-③）で、
+       となりに詰めた写真の拡大窓が開かないようにする */
+    const removedAt = (0, react_1.useRef)(0);
     const list = images || [];
     const rest = Math.max(0, MAX_IMAGES - list.length);
     const pick = async (files) => {
@@ -23888,18 +23895,23 @@ function ImagesField({ images, onChange, onError }) {
            遅れて届く押し込みが別の✕に当たる（引継書 6-③）。見た目も落ち着かない。
            枚数にかかわらず、いつも2列・正方形で並べる */
         list.length > 0 && (react_1.default.createElement("div", { className: "grid grid-cols-2 gap-2 mb-2" }, list.map((src, i) => (react_1.default.createElement("div", { key: i, className: "relative rounded-2xl overflow-hidden border border-neutral-200 bg-neutral-100 ft-chip", style: { aspectRatio: "1 / 1" } },
-            react_1.default.createElement(Photo, { src: src, className: "block w-full h-full", style: { objectFit: "cover" } }),
+            /* 写真を押すと大きく見る（10.65.0〜。記録の札と同じ PhotoViewer）。
+               **✕をこのボタンの中に入れないこと。** 外すつもりの押し込みで拡大窓が開く。✕は兄弟に置く */
+            react_1.default.createElement("button", { type: "button", "aria-label": "\u62E1\u5927", onClick: (e) => { e.stopPropagation(); if (Date.now() - removedAt.current < 700)
+                    return; setPhoto(i); }, className: "block w-full h-full overflow-hidden ft-tap ft-tap-card" },
+                react_1.default.createElement(Photo, { src: src, className: "block w-full h-full", style: { objectFit: "cover" } })),
             /* 右上の✕で、その1枚だけ外す。**TapOnceButton を通すこと**（値が変わるだけのボタン。
                続けて押したときに iPhone が click を配らないことがある）。
                **白いふちを付けること。** 白っぽい写真の上でも✕が見える */
-            react_1.default.createElement(TapOnceButton, { onTap: () => onChange(list.filter((_, k) => k !== i)), "aria-label": "\u3053\u306E\u5199\u771F\u3092\u5916\u3059", className: "absolute top-1.5 right-1.5 z-10 w-9 h-9 rounded-full bg-black/55 text-white border-2 flex items-center justify-center ft-tap ft-tap-icon", style: { borderColor: "rgba(255,255,255,.85)" } },
+            react_1.default.createElement(TapOnceButton, { onTap: () => { removedAt.current = Date.now(); onChange(list.filter((_, k) => k !== i)); }, "aria-label": "\u3053\u306E\u5199\u771F\u3092\u5916\u3059", className: "absolute top-1.5 right-1.5 z-10 w-9 h-9 rounded-full bg-black/55 text-white border-2 flex items-center justify-center ft-tap ft-tap-icon", style: { borderColor: "rgba(255,255,255,.85)" } },
                 react_1.default.createElement(lucide_react_1.X, { size: 17, strokeWidth: 2.5 }))))))),
         /* **1枚も無いときに、点線の大きな箱を出さないこと（2.11.19〜）。**
            写真が主役の記録ばかりではないので、はじめは1本のボタンだけにする。
            1枚あるときの「写真を追加」と同じボタン・同じ余白にそろえる */
         react_1.default.createElement("button", { type: "button", onClick: open, disabled: busy || rest === 0, className: BTN_SECONDARY + " w-full " + BTN_H + " fs-body" },
             busy ? react_1.default.createElement(Spinner, { size: 15 }) : react_1.default.createElement(lucide_react_1.Plus, { size: 15 }),
-            busy ? "読み込み中" : rest === 0 ? `写真は ${MAX_IMAGES} 枚まで` : `写真を追加（あと${rest}枚）`)));
+            busy ? "読み込み中" : rest === 0 ? `写真は ${MAX_IMAGES} 枚まで` : `写真を追加（あと${rest}枚）`),
+        photo !== null && list.length > 0 && (react_1.default.createElement(PhotoViewer, { images: list, index: Math.min(photo, list.length - 1), onClose: () => setPhoto(null) }))));
 }
 /* ============================================================
    繰り返しの中身をえらぶ
@@ -32065,7 +32077,7 @@ function OptEditor({ c, onChange, askDel, auto }) {
 /* 画像のマス（9.0.0〜）。1つのマスに1枚。
    ・ふだんはアイコンくらいの大きさ。押すと大きく見る（PhotoViewer。下に「差し替える」「削除」）
    ・空のときは点線の「＋」。押すと端末の写真をえらぶ
-   ・絵は記録の写真と同じ置き場（photoPut、長辺 720px）に入れ、マスには「photo:番号」だけを持つ。
+   ・絵は記録の写真と同じ置き場（photoPut、長辺 960px）に入れ、マスには「photo:番号」だけを持つ。
      **マスに絵そのもの（data URL）を入れないこと。** 計画は Google 連携で丸ごと送るので重くなる */
 function ImgColCell({ value, onChange, size = 40, plus, label }) {
     const ce = react_1.default.createElement;
