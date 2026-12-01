@@ -23886,8 +23886,17 @@ function ImagesField({ images, onChange, onError }) {
             setBusy(false);
         }
     };
-    const open = () => { if (fileRef.current)
-        fileRef.current.click(); };
+    /* **✕のすぐあとに届いた click で、写真をえらぶ画面を開かないこと（10.66.0〜）。**
+       ✕で写真を外すと欄が縮み、「写真を追加」のボタンが指の下へ上がってくる。
+       iPhone は指を離して少し遅れて click を配るので、それがこのボタンに届き、
+       押していないのに写真をえらぶ画面が開いていた（引継書 6-③ と同じ形の事故）。
+       ✕（removedAt）と、アプリ全体の「最後に指を離した時刻」（tapOnceGlobal）の直後は捨てる */
+    const open = () => {
+        if (Date.now() - Math.max(removedAt.current, tapOnceGlobal.at || 0) < 700)
+            return;
+        if (fileRef.current)
+            fileRef.current.click();
+    };
     return (react_1.default.createElement("div", null,
         react_1.default.createElement("input", { ref: fileRef, type: "file", accept: "image/*", multiple: true, style: { position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }, onChange: (e) => { const fs = e.target.files; pick(fs).then(() => { e.target.value = ""; }); } }),
         /* **1枚だけのときに、大きな1列にしないこと（2.11.19〜）。**
@@ -23897,7 +23906,7 @@ function ImagesField({ images, onChange, onError }) {
         list.length > 0 && (react_1.default.createElement("div", { className: "grid grid-cols-2 gap-2 mb-2" }, list.map((src, i) => (react_1.default.createElement("div", { key: i, className: "relative rounded-2xl overflow-hidden border border-neutral-200 bg-neutral-100 ft-chip", style: { aspectRatio: "1 / 1" } },
             /* 写真を押すと大きく見る（10.65.0〜。記録の札と同じ PhotoViewer）。
                **✕をこのボタンの中に入れないこと。** 外すつもりの押し込みで拡大窓が開く。✕は兄弟に置く */
-            react_1.default.createElement("button", { type: "button", "aria-label": "\u62E1\u5927", onClick: (e) => { e.stopPropagation(); if (Date.now() - removedAt.current < 700)
+            react_1.default.createElement("button", { type: "button", "aria-label": "\u62E1\u5927", onClick: (e) => { e.stopPropagation(); if (Date.now() - Math.max(removedAt.current, tapOnceGlobal.at || 0) < 700)
                     return; setPhoto(i); }, className: "block w-full h-full overflow-hidden ft-tap ft-tap-card" },
                 react_1.default.createElement(Photo, { src: src, className: "block w-full h-full", style: { objectFit: "cover" } })),
             /* 右上の✕で、その1枚だけ外す。**TapOnceButton を通すこと**（値が変わるだけのボタン。
