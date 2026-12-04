@@ -23968,7 +23968,8 @@ function ProgressLine({ done, total, items, time, color, strong, big }) {
                     react_1.default.createElement("span", { className: big ? "fs-body-sm" : "fs-caption", style: { fontWeight: 600 } }, "%")))),
         react_1.default.createElement(ProgressBar, { ratio: ratio, color: color.mid, deep: color.deep, height: big ? 10 : 6 })));
 }
-function ChecklistEditor({ items, onChange }) {
+/* due ＝ 計画のリストの手順（10.75.0〜）。所要時間の代わりに、行ごとの「期限」の日付。ほかは記録のリストとまったく同じ */
+function ChecklistEditor({ items, onChange, due, ph = "\u3084\u308B\u3053\u3068", addPh = "\u3084\u308B\u3053\u3068\u3092\u8FFD\u52A0" }) {
     const [draft, setDraft] = (0, react_1.useState)("");
     const boxRef = (0, react_1.useRef)(null);
     const { dragId, setRow, handleProps, rowStyle } = useReorder(items, onChange);
@@ -23988,8 +23989,9 @@ function ChecklistEditor({ items, onChange }) {
         items.length > 0 && (react_1.default.createElement("div", { className: "mb-1" }, items.map((it, i) => (react_1.default.createElement("div", { key: it.id, ref: setRow(it.id), style: rowStyle(it.id), className: "flex items-center gap-1 rounded-xl " + (dragId === it.id ? "bg-white" : "") },
             react_1.default.createElement("span", { className: "w-6 shrink-0 flex items-center justify-center" },
                 react_1.default.createElement("span", { className: "w-2 h-2 rounded-full bg-neutral-300" })),
-            react_1.default.createElement(TextArea, { bare: true, value: it.text, onChange: (e) => setText(i, e.target.value), placeholder: "\u3084\u308B\u3053\u3068", minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300" }),
-            react_1.default.createElement(MinSelect, { value: it.min || 0, onChange: (v) => setMin(i, v), className: "w-[58px]" }),
+            react_1.default.createElement(TextArea, { bare: true, value: it.text, onChange: (e) => setText(i, e.target.value), placeholder: ph, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300" }),
+            due ? react_1.default.createElement(DateTap, { value: it.date || "", label: "\u671F\u9650", onChange: (v) => { const next = items.slice(); next[i] = { ...next[i], date: v || "" }; onChange(next); }, className: "ft-stepdue-in ft-tap" + (it.date ? " on" : "") }, it.date ? fmtDateShort(it.date) : react_1.default.createElement(lucide_react_1.CalendarDays, { size: 16 }))
+                : react_1.default.createElement(MinSelect, { value: it.min || 0, onChange: (v) => setMin(i, v), className: "w-[58px]" }),
             react_1.default.createElement("button", { type: "button", onClick: () => setDelIdx(i), "aria-label": "\u524A\u9664", className: "w-9 h-9 shrink-0 flex items-center justify-center rounded-xl text-neutral-300 hover:text-rose-700 ft-tap ft-tap-icon" },
                 react_1.default.createElement(lucide_react_1.X, { size: 17 })),
             react_1.default.createElement(DragHandle, { ...handleProps(it.id) })))))),
@@ -23997,7 +23999,7 @@ function ChecklistEditor({ items, onChange }) {
         react_1.default.createElement("div", { className: "flex items-center gap-1" },
             react_1.default.createElement("span", { className: "w-6 shrink-0 flex items-center justify-center text-neutral-300" },
                 react_1.default.createElement(lucide_react_1.Plus, { size: 15 })),
-            react_1.default.createElement(TextArea, { bare: true, value: draft, onChange: (e) => setDraft(e.target.value), placeholder: "\u3084\u308B\u3053\u3068\u3092\u8FFD\u52A0", minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", onKeyDown: (e) => { if (e.key === "Enter") {
+            react_1.default.createElement(TextArea, { bare: true, value: draft, onChange: (e) => setDraft(e.target.value), placeholder: addPh, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", onKeyDown: (e) => { if (e.key === "Enter") {
                     e.preventDefault();
                     add();
                 } }, onBlur: add }),
@@ -24802,6 +24804,8 @@ function CheckRow({ item, onToggle, size = "m" }) {
                 + (item.done ? "text-neutral-400 line-through" : "text-neutral-800") }, item.text),
         /* **時間の桁が増えても、やることの字と重ならないこと。**
            「00.0h」がまるごと入る幅を、はじめから確保しておく */
+        /* 計画のリストの手順の期限（10.75.0〜）。2日以内は淡い色の札、過ぎたら赤、ほかは灰色の日付だけ */
+        item.due ? (() => { const left = daysBetween(todayStr(), item.due); return react_1.default.createElement("span", { className: "ft-stepdue tabular-nums" + (item.done ? "" : left < 0 ? " late" : left <= 2 ? " near" : "") }, fmtDateShort(item.due)); })() : null,
         item.min > 0 && (react_1.default.createElement("span", { className: "shrink-0 tabular-nums mt-0.5 " + (big ? "fs-body-sm" : "fs-caption") + " " + (item.done ? "text-neutral-300" : "text-neutral-400"), style: { minWidth: big ? 44 : 38, textAlign: "right" } }, minLabel(item.min)))));
 }
 /* コメントは吹き出しで、記録の下部に出す */
@@ -25097,7 +25101,7 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
     const ratio = r.type === "checklist" ? doneRatio(r) : null;
     const allDone = ratio && ratio.total > 0 && ratio.done === ratio.total;
     const t = timeLabel(r);
-    const canMove = !!(acts && acts.onMoveItem) && r.type === "checklist" && !r.__repeat;
+    const canMove = !!(acts && acts.onMoveItem) && r.type === "checklist" && !r.__repeat && !r.__pi;
     const body = r.type === "memo" ? restOfLines(r) : "";
     /* 折りたたみ／展開。**種類ごとに、たたむ場所とたたむかどうかが違う。**
        ・イベント／スケジュール：たたまない
@@ -25195,7 +25199,8 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
        ============================================================ */
     /* leadText：左の列に出す字をじかに渡す（週・月の記録の「今週／11/29」など。10.71.0〜） */
     const lead = leadText ? leadText : showDate
-        ? (r.date && r.scope !== "stock" ? [Number(r.date.slice(5, 7)) + "/" + Number(r.date.slice(8, 10)), WEEK_LABELS[dowOf(r.date)]] : null)
+        /* 今年の記録は「12/5／土」。**今年でない記録は、2行目を曜日でなく年（「2025」）にする**（10.73.0〜。去年の記録と見分けるため。いつも年を書くとうるさい） */
+        ? (r.date && r.scope !== "stock" ? [Number(r.date.slice(5, 7)) + "/" + Number(r.date.slice(8, 10)), r.date.slice(0, 4) === todayStr().slice(0, 4) ? WEEK_LABELS[dowOf(r.date)] : r.date.slice(0, 4)] : null)
         : timeCol ? (r.time ? [r.time, (r.type !== "memo" && r.endTime) ? r.endTime : ""]
             /* 「終日」の見出しの下では、左の列に「終日」と重ねて書かない（timeCol === "all" のときだけ書く） */
             : (r.type === "schedule" && r.scope !== "stock" && timeCol === "all" ? ["終日", ""] : ["", ""])) : null;
@@ -25210,8 +25215,8 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
         react_1.default.createElement("div", { className: "ft-rr-rail", "aria-hidden": "true" },
             lineUp && react_1.default.createElement("i", { className: "up" + (lineUp === "dash" ? " dash" : "") }),
             lineDown && react_1.default.createElement("i", { className: "dn" + (lineDown === "dash" ? " dash" : "") }),
-            kind ? react_1.default.createElement(KindBadge, { kind: kind, size: 26, icon: 15, style: { position: "relative" } })
-                : react_1.default.createElement("span", { className: "ft-kbadge", style: { width: 26, height: 26, borderRadius: 8, background: mixHex(color.soft, color.line, 0.6), color: color.deep, position: "relative" } }, typeIcon(r.type, 15))),
+            kind ? react_1.default.createElement(KindBadge, { kind: kind, size: 32, icon: 17, style: { position: "relative" } })
+                : react_1.default.createElement("span", { className: "ft-kbadge", style: { width: 32, height: 32, borderRadius: 10, background: mixHex(color.soft, color.line, 0.6), color: color.deep, position: "relative" } }, typeIcon(r.type, 17))),
         /* **ft-hold を外さないこと（2.18.1〜）。** 外すと、タップしただけで札に色が付く（app.css） */
         react_1.default.createElement("article", { onClick: toggleFold, className: "ft-rr-card relative ft-tap ft-tap-card ft-hold ft-rec-card "
                 + (pressing ? "ft-pressing " : "")
@@ -27999,6 +28004,11 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
     const [renameOpen, setRenameOpen] = (0, react_1.useState)(false);
     const [delOpen, setDelOpen] = (0, react_1.useState)(false);
     const list = (0, react_1.useMemo)(() => sortRecords(folderRecords(folder, records), order), [folder, records, order]);
+    /* このフォルダの中を探す（10.74.0〜）。語は「探す」と同じ分け方・同じ当たり方（recordAllText） */
+    const [finding, setFinding] = (0, react_1.useState)(false);
+    const [fq, setFq] = (0, react_1.useState)("");
+    const fWords = (0, react_1.useMemo)(() => (finding ? searchWords(fq) : []), [finding, fq]);
+    const shown = (0, react_1.useMemo)(() => (fWords.length ? list.filter((r) => { const t = recordAllText(r).toLowerCase(); return fWords.every((w) => t.includes(w)); }) : list), [list, fWords]);
     const fc = useTypeColor(FOLDER_TYPE);
     const ce = react_1.default.createElement;
     return (ce(OverlayScreen, { from: "right", closing: closing },
@@ -28010,10 +28020,20 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
                 /* 5.0.0：新しく書くのは右下の＋だけ。いまある記録は、見出しの行の「選んで入れる」から */
                 ce("div", { className: "-mx-5 px-4" },
                     ce(ListHeadRow, { sel: sel, list: list, right: `${list.length}件`, sort: ce(OrderToggle, { value: order, onChange: onOrder }) })),
-                /* いまある記録を入れる点線の札（5.2.0〜）。新しく書くのは右下の＋だけ（**同じ働きのボタンを2つ置かないこと**） */
-                sel.on ? null : ce("div", { className: "ft-fput" },
-                    ce("button", { type: "button", onClick: () => setSetup(true), className: "ft-fput-b ft-tap ft-tap-card" }, ce(lucide_react_1.FolderPlus, { size: 20 }), ce("span", null, "記録を入れる"))),
-                list.length ? ce(CardWall, null, list.map((r) => (ce(RecordRow, { key: r.id, r: r, showDate: true, onEdit: onEditRecord, onToggleItem: onToggleItem, onPin: onPin, hideFolder: folder.id, selectMode: sel.on, onLongSelect: (r2) => sel.startWith(r2), selected: sel.ids.has(r.id), onSelect: sel.toggle })))) : null),
+                /* 10.74.0〜 いちばん上の2つの札：左「記録を入れる」（いまある記録を選んで入れる）・右「このフォルダを探す」。
+                   どの向きでも同じ2列（横長で 320px だけの半端な幅にしないこと）。探すを押すと、同じ場所が検索の欄になる（× で戻る）。
+                   新しく書くのは右下の＋だけ（**同じ働きのボタンを2つ置かないこと**） */
+                sel.on ? null : (finding
+                    ? ce("div", { className: "ft-fput find" },
+                        ce("label", { className: "ft-ffind" },
+                            ce(lucide_react_1.Search, { size: 18, className: "shrink-0 text-neutral-400" }),
+                            ce("input", { value: fq, onChange: (e) => setFq(e.target.value), placeholder: "このフォルダの中を探す", enterKeyHint: "search", "aria-label": "このフォルダの中を探す", className: "ft-ffind-in" }),
+                            ce("button", { type: "button", onClick: () => { setFq(""); setFinding(false); }, "aria-label": "探すのをやめる", className: "ft-ffind-x ft-tap" }, ce(lucide_react_1.X, { size: 18 }))))
+                    : ce("div", { className: "ft-fput" },
+                        ce("button", { type: "button", onClick: () => setSetup(true), className: "ft-fput-b ft-tap ft-tap-card" }, ce(lucide_react_1.FolderPlus, { size: 20 }), ce("span", null, "記録を入れる")),
+                        ce("button", { type: "button", onClick: () => setFinding(true), disabled: !list.length, className: "ft-fput-b find ft-tap ft-tap-card" }, ce(lucide_react_1.Search, { size: 19 }), ce("span", null, "探す")))),
+                finding && fq.trim() && !shown.length ? ce("p", { className: "fs-body text-neutral-400 py-8 text-center" }, "見つかりません") : null,
+                shown.length ? ce(CardWall, null, shown.map((r) => (ce(RecordRow, { key: r.id, r: r, showDate: true, hits: fWords.length ? recordHits(r, fWords) : undefined, hitWords: fWords.length ? fWords : undefined, onEdit: onEditRecord, onToggleItem: onToggleItem, onPin: onPin, hideFolder: folder.id, selectMode: sel.on, onLongSelect: (r2) => sel.startWith(r2), selected: sel.ids.has(r.id), onSelect: sel.toggle })))) : (list.length ? null : ce("p", { className: "fs-body text-neutral-400 py-10 text-center leading-relaxed" }, "まだ何も入っていません", ce("br"), ce("span", { className: "fs-label" }, "上の「記録を入れる」か、右下の＋から書けます")))),
             !sel.on && (ce("button", { type: "button", onClick: () => onAddRecord(folder), "aria-label": "このフォルダに新しく書く", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center card-soft ft-tap ft-fab", style: { zIndex: 40, bottom: "calc(env(safe-area-inset-bottom) + 24px)" } },
                 ce(lucide_react_1.Plus, { size: 26 }))),
             ce(SelectBar, { sel: sel, list: list, extraLabel: "フォルダから外す", onExtra: removeFromFolder }),
@@ -30352,22 +30372,25 @@ span.ft-ccol-t2 { background: transparent; color: var(--tx-4); }
 
 /* ===== 10.67.0 記録の札：［左の列］［しるしの列］［札］ =====
    --rr-l1 ＝ 題名1行の高さ。左の列の1行目・しるしのまん中・題名の1行目を、この高さでそろえる */
-.ft-rr { --rr-lead: 44px; --rr-rail: 30px; --rr-gap: 8px; --rr-l1: calc(var(--fs-subhead) * var(--ft-scale) * 1.42);
-  --rr-top: 13px; position: relative; display: grid; grid-template-columns: var(--rr-lead) var(--rr-rail) minmax(0, 1fr);
+.ft-rr { --rr-lead: 44px; --rr-rail: 34px; --rr-gap: 8px; --rr-l1: calc(var(--fs-subhead) * var(--ft-scale) * 1.42);
+  --rr-top: 13px; --rr-bd: 32px; position: relative; display: grid; grid-template-columns: var(--rr-lead) var(--rr-rail) minmax(0, 1fr);
   column-gap: var(--rr-gap); padding: 0 16px var(--gap-card); }
 .ft-rr.nolead { grid-template-columns: var(--rr-rail) minmax(0, 1fr); }
-@media (max-width: 359px) { .ft-rr { --rr-lead: 40px; --rr-rail: 26px; --rr-gap: 6px; } }
-.ft-rr-lead { display: flex; flex-direction: column; align-items: flex-end; padding-top: var(--rr-top); min-width: 0; }
-.ft-rr-l1 { font-weight: 700; color: var(--tx-1); white-space: nowrap; line-height: var(--rr-l1);
+@media (max-width: 359px) { .ft-rr { --rr-lead: 40px; --rr-rail: 32px; --rr-gap: 6px; } }
+/* 10.73.0〜 左の列（開始・終了）としるしは、どちらも札の1行目の上（--rr-top）から始め、
+   左の列のかたまりを、しるし（--rr-bd ＝ 32px）の高さのまん中にそろえる。
+   2行（開始＋終了）でも1行でも、しるしと左の列が1つの組に見える（10.72.0 までは開始だけをしるしのまん中に合わせ、終了が下にはみ出して見えた） */
+.ft-rr-lead { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; margin-top: var(--rr-top);
+  min-height: var(--rr-bd); align-self: start; min-width: 0; }
+.ft-rr-l1 { font-weight: 700; color: var(--tx-1); white-space: nowrap; line-height: 1.25;
   font-size: calc(var(--fs-body) * var(--ft-scale)); }
 .ft-rr-l1.mute { color: var(--tx-3); font-size: calc(var(--fs-label) * var(--ft-scale)); }
-.ft-rr-l2 { color: var(--tx-4); white-space: nowrap; line-height: 1.4; font-size: calc(var(--fs-label) * var(--ft-scale)); }
+.ft-rr-l2 { color: var(--tx-4); white-space: nowrap; line-height: 1.25; font-size: calc(var(--fs-label) * var(--ft-scale)); }
 .ft-rr-lead.date .ft-rr-l1 { font-size: calc(var(--fs-body-sm) * var(--ft-scale)); }
-.ft-rr-rail { position: relative; display: flex; justify-content: center; align-items: flex-start;
-  padding-top: calc(var(--rr-top) + var(--rr-l1) / 2 - 13px); }
+.ft-rr-rail { position: relative; display: flex; justify-content: center; align-items: flex-start; padding-top: var(--rr-top); }
 .ft-rr-rail > i { position: absolute; left: 50%; width: 2px; margin-left: -1px; background: #E3E7EB; }
-.ft-rr-rail > i.up { top: 0; height: calc(var(--rr-top) + var(--rr-l1) / 2); }
-.ft-rr-rail > i.dn { top: calc(var(--rr-top) + var(--rr-l1) / 2); bottom: calc(-1 * var(--gap-card)); }
+.ft-rr-rail > i.up { top: 0; height: calc(var(--rr-top) + var(--rr-bd) / 2); }
+.ft-rr-rail > i.dn { top: calc(var(--rr-top) + var(--rr-bd) / 2); bottom: calc(-1 * var(--gap-card)); }
 /* いつでも（時刻のない記録）どうしは点線（10.70.0〜） */
 .ft-rr-rail > i.dash { background: linear-gradient(#D3D9DF 55%, transparent 55%) 0 0 / 2px 7px repeat-y; }
 /* まとまりの境目（10.70.0〜 見出しの代わり）。札の下の --gap-card と足して --gap-group になる */
@@ -30392,6 +30415,20 @@ span.ft-ccol-t2 { background: transparent; color: var(--tx-4); }
   color: var(--tx-3); font-size: calc(var(--fs-label) * var(--ft-scale)); line-height: 1.5; overflow-wrap: anywhere; }
 .ft-rr-card > .ft-rr-meta:last-child { margin-bottom: 0; }
 /* 区切りの見出し（終日・時間・いつでも など）は、左はしから右はしまで */
+/* フォルダのいちばん上の2つの札（10.74.0〜）。どの向きでも同じ2列。探すは白地 */
+/* 左右のはしは札と同じ線（縦：親の余白 20px から 4px 外へ＝画面から 16px／横長：2列の札の壁と同じ）。
+   2つの札のあいだは --gap-card（横長で、下の2列の札とたての線がそろう） */
+.ft-fput { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-card); margin: 0 calc(var(--sp-4) - var(--sp-5)) var(--sp-3); }
+@media (min-width: 820px) and (orientation: landscape) { .ft-fput { margin-left: 0; margin-right: 0; } }
+.ft-fput.find { grid-template-columns: 1fr; }
+.ft-fput-b.find { border-style: solid; border-color: #E2E6EA; background: #FFFFFF; color: var(--tx-2); }
+.ft-fput-b:disabled { opacity: .45; }
+.ft-ffind { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 4px 0 14px; border: 1.5px solid var(--th-700, #14A0E3);
+  border-radius: 14px; background: #FFFFFF; box-sizing: border-box; }
+.ft-ffind-in { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: max(16px, calc(var(--fs-body) * var(--ft-scale))); color: var(--tx-1); }
+.ft-ffind-x { width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 999px; color: var(--tx-4); }
+/* 計画のリストの札：開いた欄をやめる札（10.73.0〜）。「＋ 手順」と同じ場所・同じ大きさで、白地に細いふち */
+.ft-scard-more button.undo { background: #FFFFFF; box-shadow: inset 0 0 0 1px #DDE2E7; color: var(--tx-3); }
 /* 週・月の記録（10.71.0〜）。台はやめ、日の一覧と同じ3列。外の余白は .ft-rrgap（--gap-group） */
 .ft-period.ft-pnotes, .ft-period.ft-pnotes + .ft-period.ft-pnotes { margin: 0; }
 /* 線の上下は余白のマスター：上は --gap-group から札の下の --gap-card を引いた分、下は --gap-group の半分（線が札に近すぎないように） */
@@ -31947,10 +31984,12 @@ function planCardLine(p, S) {
    コレクションの日付は「その日にやる」ではなく「その日にあったこと」（読んだ日・公開日など）として入れることがあるため。
    Today に出すのは計画（目標）の「やる日」だけ */
 const planOnCal = (p) => !p.doneAt && p.kind !== "list";
+/* 計画のリストの1つが、Today などに出る日（10.75.0〜）。締め切りにしたものは終了日、ほかは開始日 */
+const planItemDay = (t) => (t && t.date ? (t.byDue ? (t.endDate || t.date) : t.date) : "");
 function planDayItems(plans, date) {
     const out = [];
     (plans || []).filter(planOnCal).forEach((p) => planTodo(p).forEach((t) => {
-        if (t.date === date)
+        if (planItemDay(t) === date)
             out.push({ p, t, label: t.text || "（名前なし）" });
         planSub(t).forEach((s) => { if (s.date === date)
             out.push({ p, t: s, label: `${t.text || "（名前なし）"} › ${s.text || ""}` }); });
@@ -31963,7 +32002,7 @@ function planGoalsOn(plans, date) { return (plans || []).filter((p) => planOnCal
 function planDueCount(plans, today) {
     let n = 0;
     (plans || []).filter((p) => !p.doneAt && p.kind !== "list").forEach((p) => planTodo(p).forEach((t) => {
-        if (t.date && t.date <= today && !t.done)
+        if (planItemDay(t) && planItemDay(t) <= today && !t.done)
             n++;
         planSub(t).forEach((s) => { if (s.date && s.date <= today && !s.done)
             n++; });
@@ -32224,9 +32263,18 @@ function PlanTaskRow({ t, color, onPatch, onRemove, onChecked, just }) {
         (sub.length || openSub || hasNote || openNote) ? ce("div", { className: "ft-scard-body" },
             sub.length || openSub ? ce(MiniList, { items: sub, onChange: setSub, color, placeholder: "手順を追加", auto: openSub && !sub.length }) : null,
             hasNote || openNote ? ce(NoteField, { value: t.note || "", onChange: (v) => onPatch({ note: v }), h: t.noteH, onH: (x) => onPatch({ noteH: x }), auto: openNote && !hasNote, className: "plain", headLabel: "メモ" }) : null) : null,
-        !t.done && ((!sub.length && !openSub) || (!hasNote && !openNote)) ? ce("div", { className: "ft-scard-more" },
-            !sub.length && !openSub ? ce("button", { type: "button", onClick: () => setOpenSub(true), className: "ft-tap" }, ce(lucide_react_1.Plus, { size: 13 }), "手順") : null,
-            !hasNote && !openNote ? ce("button", { type: "button", onClick: () => setOpenNote(true), className: "ft-tap" }, ce(lucide_react_1.Plus, { size: 13 }), "メモ") : null) : null,
+        /* 下の小さな札の列（10.73.0 で作り直し）。
+           ・まだ無いもの：「＋ 手順」「＋ メモ」→ 押すとその場に欄が開く
+           ・開いたが、まだ何も書いていないもの：同じ場所が「× 手順をやめる」「× メモをやめる」に変わる（押すと閉じて元どおり）。
+             10.72.0 までは、開いた欄を閉じる手だてが無く、画面を戻るしかなかった
+           ・書いたら、この列からは消える（手順は各行の ×、メモは中身を消せば、次に開いたときは札に戻る） */
+        !t.done && ((!sub.length) || (!hasNote)) ? ce("div", { className: "ft-scard-more" },
+            !sub.length ? (openSub
+                ? ce("button", { type: "button", onClick: () => setOpenSub(false), className: "ft-tap undo" }, ce(lucide_react_1.X, { size: 13 }), "手順をやめる")
+                : ce("button", { type: "button", onClick: () => setOpenSub(true), className: "ft-tap" }, ce(lucide_react_1.Plus, { size: 13 }), "手順")) : null,
+            !hasNote ? (openNote
+                ? ce("button", { type: "button", onClick: () => setOpenNote(false), className: "ft-tap undo" }, ce(lucide_react_1.X, { size: 13 }), "メモをやめる")
+                : ce("button", { type: "button", onClick: () => setOpenNote(true), className: "ft-tap" }, ce(lucide_react_1.Plus, { size: 13 }), "メモ")) : null) : null,
         askNode);
 }
 /* ステップ・手順を足す欄。**Enter で足したあと、欄から離れないこと**（続けて書ける。data-ft-stay） */
@@ -33037,6 +33085,208 @@ function PlanEvents({ plan, color, patch }) {
         askNode,
         ce(PlanAddRow, { onAdd: (text) => patch((p) => ({ ...p, events: [...planEvents(p), { id: uid(), title: text, date: "" }] })), placeholder: "予定を追加" }));
 }
+/* ============================================================
+   計画のリスト（10.75.0〜）。**記録の「リスト」と同じ部品・同じ見た目にすること**（持ち主の指示）。
+   ・見る画面：1つ＝記録のリストの札（RecordRow）。手順は、札の中のやること（印を付けられる）。手順ごとの期限は右はしの日付
+     手順の無いものは、題名なしで1行だけのリスト（記録のリストで題名を書かなかったときと同じ形）
+   ・直す画面（PlanItemForm）：記録のリストを書く画面と同じ並び（タイトル → 終日・開始・終了・締め切り → 手順 → メモ）。
+     手順の行は、記録のリストのやることの行と同じ（所要時間の代わりに期限）
+   ・見出し（段階）は使わない
+   ============================================================ */
+function planItemRec(t) {
+    const sub = planSub(t);
+    const base = { id: "pi:" + t.id, __pi: t.id, type: "checklist", scope: t.date ? "day" : "stock", date: t.date || "", time: t.date ? (t.time || null) : null, endDate: t.date ? (t.endDate || "") : "", endTime: t.date ? (t.endTime || "") : "", byDue: !!(t.byDue && t.date), body: t.note || "", repeat: null };
+    if (!sub.length)
+        return { ...base, title: "", items: [{ id: t.id, text: t.text || "（名前なし）", done: !!t.done }] };
+    return { ...base, title: t.text || "（名前なし）", items: sub.map((s) => ({ id: s.id, text: s.text, done: !!s.done, due: s.date || "" })) };
+}
+/* 保存の前に整える。日付が無ければ、時刻・終了・締め切りも持たない。手順があれば、済みは手順で決まる */
+function planItemClean(t) {
+    const sub = planSub(t).filter((s) => String(s.text || "").trim() || s.date);
+    const out = { ...t, text: String(t.text || "").trim(), sub };
+    if (!out.date)
+        Object.assign(out, { time: null, endDate: "", endTime: "", byDue: false });
+    if (out.endDate && out.endDate <= out.date && !out.byDue)
+        out.endDate = "";
+    if (sub.length) {
+        const all = sub.every((s) => s.done);
+        out.done = all;
+        out.doneAt = all ? (t.doneAt || todayStr()) : "";
+    }
+    return out;
+}
+function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
+    const ce = react_1.default.createElement;
+    const N = useTypeNames();
+    const color = useTypeColor("checklist");
+    const [rec, setRec] = (0, react_1.useState)(() => ({ text: "", date: "", time: null, endDate: "", endTime: "", byDue: false, note: "", ...initial, sub: planSub(initial).map((s) => ({ ...s })) }));
+    const [dirty, setDirty] = (0, react_1.useState)(false);
+    const [whenOpen, setWhenOpen] = (0, react_1.useState)(false);
+    const [confirmLeave, setConfirmLeave] = (0, react_1.useState)(false);
+    const [confirmDel, setConfirmDel] = (0, react_1.useState)(false);
+    const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_BOTTOM_MS);
+    const set = (patch) => { setRec((r) => ({ ...r, ...patch })); setDirty(true); };
+    const setStart = (v) => {
+        if (!v) {
+            set({ time: null });
+            return;
+        }
+        const mins = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+        const hhmm = (n) => `${String(Math.floor((n % 1440) / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+        const before = mins(rec.time), after = mins(rec.endTime), now = mins(v);
+        const span = (before !== null && after !== null && after >= before) ? after - before : 60;
+        set({ time: v, endTime: now === null ? rec.endTime : hhmm(now + span) });
+    };
+    /* 日付を決めずに置けるのが、記録のリストとの違い（いつでもやるもの）。日付が無いあいだは、時刻・終了はうすくして押せない */
+    const noDate = !rec.date;
+    const allDay = isAllDay(rec);
+    const summary = noDate ? "日付なし" : checklistWhenSummary({ ...rec, type: "checklist", repeat: { freq: "none", days: [], until: "" } });
+    const canSave = !!String(rec.text || "").trim() || rec.sub.some((s) => String(s.text || "").trim());
+    const leave = () => { if (!closing)
+        requestClose(() => onClose()); };
+    const cancel = () => (dirty ? setConfirmLeave(true) : leave());
+    const finish = () => { if (closing || !canSave)
+        return; onSave(planItemClean(rec)); leave(); };
+    const dim = (off) => (off ? "opacity-40 pointer-events-none" : "");
+    return ce(OverlayScreen, { from: "bottom", zIndex: 60, closing },
+        ce("div", { className: "absolute inset-0 bg-white flex flex-col" },
+            ce("div", { className: "px-3 pb-2 flex items-center gap-1 shrink-0", style: SAFE_TOP(18) },
+                ce(TapButton, { onClick: cancel, "aria-label": "キャンセル", className: "min-w-[52px] min-h-[46px] flex items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 shrink-0" }, ce(lucide_react_1.X, { size: 28 })),
+                ce("span", { className: "flex-1 min-w-0 flex items-center justify-center gap-1.5" },
+                    ce("span", { style: { color: color.deep } }, typeIcon("checklist", 17)),
+                    ce("span", { className: "fs-subhead font-bold text-neutral-700 truncate" }, N.checklist || TYPE_LABELS.checklist)),
+                ce("span", { className: "min-w-[52px] shrink-0" })),
+            ce("div", { className: "flex-1 overflow-y-auto px-5 pb-28 ft-col" },
+                ce("input", { value: rec.text, onChange: (e) => set({ text: e.target.value }), placeholder: "タイトル", autoFocus: !!isNew, className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } }),
+                ce(WhenCollapse, { summary, open: whenOpen, onToggle: () => setWhenOpen((v) => !v) },
+                    ce(RowCard, { className: "mb-3" },
+                        ce(SheetRow, { label: "終日" }, ce("span", { className: dim(noDate) }, ce(Switch, { on: allDay, label: "終日", onChange: (v) => (v ? set({ time: null, endTime: "" }) : setStart("09:00")) }))),
+                        ce(SheetRow, { label: "開始" },
+                            ce("span", { className: "flex items-center gap-2" },
+                                ce(DateInput, { pill: true, allowEmpty: true, placeholder: "日付なし", value: rec.date, onChange: (e) => { const v = e.target.value; set(v ? { date: v, ...(rec.endDate && rec.endDate < v ? { endDate: v } : {}) } : { date: "", time: null, endDate: "", endTime: "", byDue: false }); } }),
+                                ce("span", { className: dim(noDate || allDay) }, ce(TimeInput, { pill: true, value: rec.time, placeholder: "時刻", onChange: (v) => setStart(v) })))),
+                        ce(SheetRow, { label: "終了", last: true },
+                            ce("span", { className: "flex items-center gap-2 " + dim(noDate) },
+                                ce(DateInput, { pill: true, value: rec.endDate || rec.date, placeholder: "日付なし", onChange: (e) => set({ endDate: e.target.value }) }),
+                                ce("span", { className: dim(allDay) }, ce(TimeInput, { pill: true, value: rec.endTime, placeholder: "時刻", onChange: (v) => set({ endTime: v }) }))))),
+                    ce(RowCard, { className: "mb-3" },
+                        ce(SheetRow, { label: "終了日を締め切りにする", last: true, help: "「この日までにやる」になります。Today には締め切りの日に出ます。" },
+                            ce(Switch, { on: !!rec.byDue, label: "終了日を締め切りにする", onChange: (v) => set(v ? { byDue: true, date: rec.date || todayStr(), endDate: rec.endDate || rec.date || todayStr() } : { byDue: false }) })))),
+                ce("div", { className: "mb-3" }, ce(ChecklistEditor, { items: rec.sub, onChange: (v) => set({ sub: v }), due: true, ph: "手順", addPh: "手順を追加" })),
+                ce(TextArea, { value: rec.note || "", onChange: (e) => set({ note: e.target.value }), minRows: 2, placeholder: "メモ", className: "mb-3 ft-gap-tasknote" })),
+            ce("div", { className: "shrink-0 bg-white border-t border-neutral-200 px-4 py-3 flex gap-2.5", style: SAFE_BOTTOM(12) },
+                ce("button", { type: "button", onClick: cancel, className: BTN_SECONDARY + " flex-1 btn-h-lg fs-body" }, "キャンセル"),
+                !isNew && onDelete ? ce("button", { type: "button", onClick: () => setConfirmDel(true), className: BTN_DANGER_SOFT + " flex-1 btn-h-lg fs-body" }, "削除") : null,
+                ce("button", { type: "button", onClick: finish, disabled: !canSave, style: { flex: 1.4 }, className: BTN_PRIMARY + " btn-h-lg fs-body" }, ce(lucide_react_1.Check, { size: 17 }), " 保存")),
+            confirmLeave ? ce(ConfirmDialog, { title: "保存せずに閉じますか", body: "書いた内容は残りません。", danger: false, confirmLabel: "閉じる", onCancel: () => setConfirmLeave(false), onConfirm: () => { setConfirmLeave(false); leave(); } }) : null,
+            confirmDel ? ce(ConfirmDialog, { title: `「${rec.text || "（名前なし）"}」を削除しますか`, body: "消すと元に戻せません。", onCancel: () => setConfirmDel(false), onConfirm: () => { setConfirmDel(false); onDelete(); leave(); } }) : null));
+}
+/* ============================================================
+   線路図（10.75.0〜。計画のリストの「ガント」）。上から下へ日付が進み、リスト1つ＝縦の線1本。
+   ・**終わった線の場所を、次のリストにつかい回すこと。** 1つずつ右に線を足すと、右へ寄りつづけた（10回目の案の前の形）
+   ・名前は、自分の線のすぐ右（白い地）。始まりの高さ。重なるときだけ下へずらす
+   ・○＝始まり、●＝終わり、線の上の小さな白い点＝手順の期限。済んだものは灰色
+   ・日付の目盛りは、月曜・1日・今日・ゴールの日だけ
+   ============================================================ */
+const RAIL_COLS = ["#0B8BCB", "#2D9374", "#9274C8", "#C76B2A", "#CF5B8F", "#6E80C5", "#AA7B20"];
+function PlanRail({ plan, color, onOpen }) {
+    const ce = react_1.default.createElement;
+    const today = todayStr();
+    const boxRef = (0, react_1.useRef)(null);
+    const [W, setW] = (0, react_1.useState)(340);
+    (0, react_1.useLayoutEffect)(() => {
+        const el = boxRef.current;
+        if (!el)
+            return undefined;
+        setW(el.clientWidth || 340);
+        if (typeof ResizeObserver === "undefined")
+            return undefined;
+        const ro = new ResizeObserver(() => setW(el.clientWidth || 340));
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+    const flat = planOrdered(plan).filter((t) => String(t.text || "").trim() || planSub(t).length);
+    const dated = flat.filter((t) => t.date).map((t) => ({ t, s: t.date, e: t.endDate && t.endDate > t.date ? t.endDate : t.date }))
+        .sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : a.e < b.e ? -1 : a.e > b.e ? 1 : 0));
+    const undated = flat.filter((t) => !t.date);
+    const nameOf = (t) => t.text || "（名前なし）";
+    const undatedBox = undated.length ? ce("div", { className: "ft-rail-nd" },
+        ce("div", { className: "ft-rail-ndh" }, "日付なし"),
+        undated.map((t) => ce("button", { key: t.id, type: "button", onClick: () => onOpen(t), className: "ft-rail-ndi ft-tap" + (t.done ? " done" : "") }, ce("i", null), ce("span", null, nameOf(t))))) : null;
+    if (!dated.length)
+        return ce("div", { ref: boxRef, className: "ft-rail-wrap" }, ce("p", { className: "ft-empty-s" }, "日付を決めたリストが、ここに線で並びます"), undatedBox);
+    /* 線のつかい回し：始まりの日より前に終わった線があれば、そこへ */
+    const ends = [];
+    const placed = dated.map((x) => {
+        let li = ends.findIndex((e) => e < x.s);
+        if (li < 0) {
+            ends.push(x.e);
+            li = ends.length - 1;
+        }
+        else
+            ends[li] = x.e;
+        return { ...x, li };
+    });
+    let a = placed[0].s, b = placed.reduce((m, x) => (x.e > m ? x.e : m), placed[0].e);
+    if (plan.goalDate && plan.goalDate > b && daysBetween(b, plan.goalDate) <= 60)
+        b = plan.goalDate;
+    /* 今日が近ければ（2週間以内）、今日も入れる */
+    if (today < a && daysBetween(today, a) <= 14)
+        a = today;
+    if (today > b && daysBetween(b, today) <= 14)
+        b = today;
+    a = addDays(a, -1);
+    b = addDays(b, 1);
+    const days = daysBetween(a, b) + 1;
+    const rowh = days <= 45 ? 26 : days <= 90 ? 18 : 12;
+    const x0 = 50, lw = 22, labH = 22;
+    const Y = (d) => daysBetween(a, d) * rowh + rowh / 2 + 6;
+    const axis = [];
+    for (let i = 0; i < days; i++) {
+        const d = addDays(a, i);
+        const dt = parseYmd(d);
+        const isT = d === today, isG = d === plan.goalDate;
+        if (!(isT || isG || dt.getDay() === 1 || dt.getDate() === 1 || i === 0))
+            continue;
+        const y = Y(d);
+        axis.push(ce("span", { key: "l" + d, className: "ft-rail-d tabular-nums" + (isT ? " today" : isG ? " goal" : ""), style: { top: y - 9, width: x0 - 12, ...(isG && !isT ? { color: color.deep } : {}) } }, isT ? "今日" : fmtDateShort(d)));
+        axis.push(ce("i", { key: "g" + d, className: "ft-rail-gl" + (isT ? " today" : isG ? " goal" : ""), style: { top: y, left: x0 - 6, ...(isG && !isT ? { borderColor: color.line } : {}) } }));
+    }
+    /* 名前の置き場。重なったら下へ（字の長さから行数を見積もる） */
+    const taken = [];
+    const lines = [], labels = [];
+    placed.forEach((x, k) => {
+        const t = x.t, done = !!t.done;
+        const col = done ? "#C9C9C9" : RAIL_COLS[k % RAIL_COLS.length];
+        const lx = x0 + x.li * lw;
+        const y1 = Y(x.s), y2 = Y(x.e);
+        lines.push(ce("span", { key: "ln" + t.id, className: "ft-rail-ln", style: { top: y1, left: lx + 5, height: Math.max(0, y2 - y1), background: col } }));
+        lines.push(ce("span", { key: "s" + t.id, className: "ft-rail-dot s", style: { top: y1 - 6, left: lx + 1, borderColor: col } }));
+        if (x.e > x.s)
+            lines.push(ce("span", { key: "e" + t.id, className: "ft-rail-dot e", style: { top: y2 - 6, left: lx + 1, background: col } }));
+        planSub(t).forEach((s) => { if (s.date && s.date > x.s && s.date < x.e)
+            lines.push(ce("span", { key: "p" + s.id, className: "ft-rail-step" + (s.done ? " done" : ""), style: { top: Y(s.date) - 3, left: lx + 4, boxShadow: `0 0 0 1.5px ${col}` } })); });
+        const left = lx + 18;
+        const avail = Math.max(60, W - left - 8);
+        const when = t.byDue ? `${fmtDateShort(x.e)}まで` : x.e > x.s ? `〜${fmtDateShort(x.e)}` : "";
+        const estW = (nameOf(t).length * 13.5) + (when ? when.length * 7 + 6 : 0) + 10;
+        const h = Math.ceil(estW / avail) * 19 + 3;
+        let top = y1 - 11;
+        for (let guard = 0; guard < 40; guard++) {
+            const hit = taken.find((r) => top < r.b && top + h > r.t);
+            if (!hit)
+                break;
+            top = hit.b + 1;
+        }
+        taken.push({ t: top, b: top + h });
+        labels.push(ce("button", { key: "lb" + t.id, type: "button", onClick: () => onOpen(t), className: "ft-rail-lb ft-tap" + (done ? " done" : ""), style: { top, left, maxWidth: avail } },
+            ce("span", { className: "n" }, nameOf(t)), when ? ce("span", { className: "w tabular-nums" }, when) : null));
+    });
+    const H = Math.max(days * rowh + 12, taken.reduce((m, r) => Math.max(m, r.b), 0) + 8);
+    return ce("div", { ref: boxRef, className: "ft-rail-wrap" },
+        ce("div", { className: "ft-rail", style: { height: H } }, axis, lines, labels),
+        undatedBox);
+}
 /* 計画の中身（7.1.0）。
    ・計画 ＝ ゴールの札（ゴール・一言メモ・あと何日・期間の線）→ ステップ（1つ＝1枚の札。メモ・手順もぜんぶ表に出る）→ 関連する記録
    ・**段階（見出しで分ける）はやめた。** 前の版で分けてあったものは、順番はそのままに1本の並びで出す（並べかえたときに、sec を空にして書く）
@@ -33055,6 +33305,17 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
     const addTask = (text) => { const list = (Array.isArray(text) ? text : [text]).map((x) => String(x).trim()).filter(Boolean); if (!list.length)
         return; patch((p) => ({ ...p, todo: [...planOrdered(p).map((t) => ({ ...t, sec: "" })), ...list.map((x) => ({ id: uid(), text: x, done: false, date: "", sec: "", sub: [] }))], secs: [] })); };
     const [arrange, setArrange] = (0, react_1.useState)(false);
+    const [view, setView] = (0, react_1.useState)(() => { try {
+        return localStorage.getItem("hibi-planview") === "rail" ? "rail" : "list";
+    }
+    catch (e) {
+        return "list";
+    } });
+    const pickView = (v) => { setView(v); setArrange(false); try {
+        localStorage.setItem("hibi-planview", v);
+    }
+    catch (e) { /* noop */ } };
+    const [editItem, setEditItem] = (0, react_1.useState)(null);
     const [just, setJust] = (0, react_1.useState)(() => new Set());
     const justTimers = (0, react_1.useRef)({});
     (0, react_1.useEffect)(() => () => Object.values(justTimers.current).forEach(clearTimeout), []);
@@ -33087,13 +33348,18 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
                 plan.goalDate ? (() => { const d = parseYmd(plan.goalDate); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} まで`; })() : "いつまでに")),
         ce(PlanRoad, { plan: plan, S: S, color: color }),
         !P && S.total > 0 ? ce("div", { className: "ft-road-row step solo" }, ce("span", { className: "ft-road-k" }, "リスト"), ce("div", { className: "ft-road-bar" }, ce("i", { style: { width: (S.done / S.total) * 100 + "%", background: color.mid } })), ce("span", { className: "ft-road-n tabular-nums" }, `${S.done}/${S.total}`)) : null);
-    const arrBtn = S.total > 1 ? ce("button", { type: "button", onClick: () => setArrange((v) => !v), className: "ft-plbl-add ft-tap" + (arrange ? " on" : ""), style: arrange ? { background: color.deep, color: "#fff" } : undefined }, arrange ? "完了" : "並べ替え") : null;
-    /* 7.12.0〜 「リスト」の見出しはやめた（下の「リストを追加」で分かる）。上は件数と並べ替えだけ。足す欄はコレクションと同じ枠の欄 */
-    const todo = ce("div", { className: "ft-ptodo" }, S.total ? ce("div", { className: "ft-ptools" }, ce("span", { className: "tabular-nums" }, `${S.total}件 ・ 済み ${S.done}`), ce("span", { className: "flex-1" }), arrBtn) : null,
+    /* 10.75.0〜 リスト｜ガント（線路図）。どちらで見ていたかは端末に覚える */
+    const arrBtn = S.total > 1 && view === "list" ? ce("button", { type: "button", onClick: () => setArrange((v) => !v), className: "ft-plbl-add ft-tap" + (arrange ? " on" : ""), style: arrange ? { background: color.deep, color: "#fff" } : undefined }, arrange ? "完了" : "並べ替え") : null;
+    const seg = S.total && !arrange ? ce("div", { className: "ft-scope-seg ft-pview", role: "group", "aria-label": "見え方" }, [["list", "リスト"], ["rail", "ガント"]].map(([k, l]) => ce("button", { key: k, type: "button", onClick: () => pickView(k), "aria-pressed": view === k, className: "ft-tap" + (view === k ? " on" : "") }, l))) : null;
+    const openItem = (t) => setEditItem({ t, isNew: false });
+    const todo = ce("div", { className: "ft-ptodo" }, S.total ? ce("div", { className: "ft-ptools" }, seg, ce("span", { className: "flex-1" }), ce("span", { className: "tabular-nums" }, `${S.done}/${S.total}`), arrBtn) : null,
         arrange ? ce(PlanArrange, { plan, color, flat: true, onSave: (list) => patch((p) => ({ ...p, todo: list.map((t) => ({ ...t, sec: "" })), secs: [] })), onDelItem: (id) => { const it = flat.find((x) => x.id === id); askItemDel(`「${(it && it.text) || "（名前なし）"}」を削除しますか`, () => removeTask(id)); } })
-            : ce("div", { className: "ft-scards" }, flat.map((t) => ce(PlanTaskRow, { key: t.id, t, color, onPatch: (d) => patchTask(t.id, d), onRemove: () => removeTask(t.id), onChecked, just: just.has(t.id) }))),
-        arrange ? null : ce("div", { className: "ft-padd" }, ce(CollAddBox, { color: color, onAdd: addTask, placeholder: "リストを追加" })),
-        askItemNode);
+            : view === "rail" ? ce(PlanRail, { plan, color, onOpen: openItem })
+                /* 1つ＝記録のリストの札（RecordRow）。日付は左の列（日付の無いものは空けて、札の左はしをそろえる） */
+                : ce("div", { className: CARD_LIST + " ft-pitems" }, flat.map((t) => { const r = planItemRec(t); return ce(RecordRow, { key: t.id, r, showDate: !!t.date, leadText: t.date ? undefined : ["", ""], hideFolder: true, onEdit: () => openItem(t), onToggleItem: (rr, itemId) => patch((p) => planToggle(p, itemId === "__due" ? t.id : itemId)) }); })),
+        arrange ? null : ce("button", { type: "button", onClick: () => setEditItem({ t: { id: uid(), text: "", done: false, date: "", sec: "", sub: [] }, isNew: true }), className: "ft-addwk ft-tap ft-padd" }, ce(lucide_react_1.Plus, { size: 16 }), "リストを追加"),
+        askItemNode,
+        editItem ? ce(PlanItemForm, { key: editItem.t.id, initial: editItem.t, isNew: editItem.isNew, onClose: () => setEditItem(null), onDelete: () => removeTask(editItem.t.id), onSave: (nt) => patch((p) => { const list = planTodo(p); return list.some((x) => x.id === nt.id) ? { ...p, todo: list.map((x) => (x.id === nt.id ? { ...x, ...nt } : x)) } : { ...p, todo: [...planOrdered(p).map((x) => ({ ...x, sec: "" })), { ...nt, sec: "" }], secs: [] }; }) }) : null);
     const ev = planEvents(plan).length ? ce(PlanEvents, { plan, color, patch }) : null;
     /* 8.1.0〜 「達成」は、名前の右（いつも見える場所）。下に置くと、記録が多いときに見つからなかった */
     const fin = !plan.doneAt ? ce("button", { type: "button", onClick: onDone, className: "ft-pfin2 ft-tap", style: { color: color.deep, borderColor: color.line } }, ce(lucide_react_1.Check, { size: 16, strokeWidth: 2.6 }), "達成") : null;
@@ -33135,7 +33401,7 @@ function PlanDayCards({ date, withLabel, dashUp, dashDn }) {
             /* 10.67.0〜 記録の札と同じ3列（左の列は空・しるしは計画の的） */
             return ce("div", { key: "pd" + p.id, className: "ft-rr ft-slot" },
                 ce("div", { className: "ft-rr-lead" }),
-                ce("div", { className: "ft-rr-rail", "aria-hidden": "true" }, (dashUp || li > 0) ? ce("i", { className: "up dash" }) : null, (dashDn || li < list.length - 1) ? ce("i", { className: "dn dash" }) : null, ce("span", { className: "ft-kbadge", style: { width: 26, height: 26, borderRadius: 8, background: mixHex(c.soft, c.line, 0.6), color: c.deep, position: "relative" } }, ce(lucide_react_1.Target, { size: 15 }))),
+                ce("div", { className: "ft-rr-rail", "aria-hidden": "true" }, (dashUp || li > 0) ? ce("i", { className: "up dash" }) : null, (dashDn || li < list.length - 1) ? ce("i", { className: "dn dash" }) : null, ce("span", { className: "ft-kbadge", style: { width: 32, height: 32, borderRadius: 10, background: mixHex(c.soft, c.line, 0.6), color: c.deep, position: "relative" } }, ce(lucide_react_1.Target, { size: 17 }))),
                 ce("div", { className: "min-w-0 rounded-2xl bg-white card-soft ft-pday" },
                     ce("button", { type: "button", onClick: () => ctx.open(p.id), className: "ft-pday-h ft-tap", style: { color: c.deep } },
                         ce(lucide_react_1.Target, { size: 14 }), ce("span", null, p.name || "（名前なし）"), goal ? ce("em", { style: { background: c.soft } }, "ゴールの日") : null, ce(lucide_react_1.ChevronRight, { size: 15, className: "opacity-60" })),
@@ -33280,6 +33546,7 @@ function AppMain() {
     const [viewDate, setViewDate] = (0, react_1.useState)(todayStr()); // Todayでいま見ている日
     const [inPlan, setInPlan] = (0, react_1.useState)(null); // 計画の中で記録を作るとき
     const [inFolder, setInFolder] = (0, react_1.useState)(null); // フォルダの中で記録を作るとき
+    const [putInFolder, setPutInFolder] = (0, react_1.useState)(null); // フォルダの中の＋：「いまある記録を入れる」を押したときの続き（10.73.0〜）
     const [addPlanOpen, setAddPlanOpen] = (0, react_1.useState)(false);
     const [addFolderOpen, setAddFolderOpen] = (0, react_1.useState)(false);
     const [editing, setEditing] = (0, react_1.useState)(null);
@@ -34388,7 +34655,16 @@ function AppMain() {
                                         setRecords((prev) => prev.filter((r) => r.id !== a.rec.id));
                                         addScoped(a.scope, a.dateKey);
                                     } })),
-                                typePick && (react_1.default.createElement(TypePickSheet, { onPick: startNew, onCancel: () => { setTypePick(false); setScoped(null); setInPlan(null); setInFolder(null); }, types: [...(scoped ? SCOPED_TYPES : TYPES), "__ink"], labels: { __ink: "\u624B\u66F8\u304D" }, icons: { __ink: react_1.default.createElement(lucide_react_1.Pencil, { size: 22 }) }, colorKeys: { __ink: "memo" } })),
+                                typePick && (react_1.default.createElement(TypePickSheet, {
+                                    /* フォルダの中の＋（10.73.0〜）：いちばん上に「いまある記録を入れる」。その下は新しく書く種類 */
+                                    title: putInFolder ? "このフォルダに追加" : undefined,
+                                    onPick: (k) => { if (k === "__put") {
+                                            const f = putInFolder;
+                                            setTypePick(false); setInFolder(null); setPutInFolder(null);
+                                            if (f)
+                                                f();
+                                            return;
+                                        } setPutInFolder(null); startNew(k); }, onCancel: () => { setTypePick(false); setScoped(null); setInPlan(null); setInFolder(null); setPutInFolder(null); }, types: [...(putInFolder ? ["__put"] : []), ...(scoped ? SCOPED_TYPES : TYPES), "__ink"], labels: { __ink: "\u624B\u66F8\u304D", __put: "いまある記録を入れる" }, icons: { __ink: react_1.default.createElement(lucide_react_1.Pencil, { size: 22 }), __put: react_1.default.createElement(lucide_react_1.FolderPlus, { size: 22 }) }, colorKeys: { __ink: "memo", __put: FOLDER_TYPE } })),
                                 noteObj && react_1.default.createElement(InkEditor, { key: noteObj.id, initial: noteObj.ink, initialTitle: noteObj.title || "", onDelete: () => { const id = noteObj.id; setNoteOpen(null); deleteRecord(id); tell("削除しました"); }, onCancel: () => setNoteOpen(null), onDiscard: () => { clearDraftOf(new Set([noteObj.id])); setNoteOpen(null); }, onDraft: (o) => putInkDraft(noteObj, o), onDetail: async (o, t) => { if (o)
                                         await saveInk(noteObj.id, noteObj, o.ink, o.png, { keepOpen: true }, t); const r = recordsRef.current.find((x) => x.id === noteObj.id) || noteObj; setNoteOpen(null); openEdit(r); }, onSave: ({ ink, png, title }) => { saveInk(noteObj.id, noteObj, ink, png, { keepOpen: true }, title); setNoteOpen(null); tell("保存しました"); } }),
                                 inkAsk && react_1.default.createElement(NameDialog, { yomi: true, title: "新しいページ", placeholder: "タイトル", confirmLabel: "書く", onCancel: () => setInkAsk(null), onConfirm: (v) => { const b = inkAsk; setInkAsk(null); setInkNew({ ...b, title: v }); } }),
@@ -34429,7 +34705,7 @@ function AppMain() {
                                         setInPlan(pl.id);
                                         setTypePick(true);
                                     }, onEditRecord: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
-                                folderObj && (react_1.default.createElement(FolderDetail, { folder: folderObj, records: records, order: prefs.recordOrder, onOrder: (v) => savePrefs((p) => ({ ...p, recordOrder: v })), onClose: () => setFolderOpen(null), onChange: changeFolder, onDelete: deleteFolder, onAddRecord: (f) => { setInFolder(f.id); setTypePick(true); }, onEditRecord: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
+                                folderObj && (react_1.default.createElement(FolderDetail, { folder: folderObj, records: records, order: prefs.recordOrder, onOrder: (v) => savePrefs((p) => ({ ...p, recordOrder: v })), onClose: () => setFolderOpen(null), onChange: changeFolder, onDelete: deleteFolder, onAddRecord: (f, onPut) => { setInFolder(f.id); setPutInFolder(onPut ? () => onPut : null); setTypePick(true); }, onEditRecord: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
                                 settingsOpen && react_1.default.createElement(SettingsScreen, { prefs: prefs, onSave: savePrefs, onClose: () => setSettingsOpen(false), zIndex: menuLift["settings"] }),
                                 tagScreenOpen && (react_1.default.createElement(TagManageScreen, { tags: knownTags, records: records, onMove: moveTag, onReorder: setTagMaster, onAdd: addTagToMaster, onRename: renameTag, onDelete: deleteTag, onClose: () => setTagScreenOpen(false), zIndex: menuLift["tags"] })),
                                 backupOpen && (react_1.default.createElement(BackupScreen, { data: { records, plans, kinds, folders, tags: tagMaster, prefs }, zIndex: menuLift["backup"], onClose: () => setBackupOpen(false), onRestore: restore, needBackup: needBackup, backupAt: backupAt, unsavedCount: unsavedCount, onBackedUp: () => {

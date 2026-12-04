@@ -1333,7 +1333,7 @@ button.ft-wb-bar{pointer-events:auto}
 /* フォルダの中：入れ方の2つ */
 .ft-fput{display:grid;grid-template-columns:1fr;margin:0 0 12px}
 .ft-fput-b{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border:1.5px dashed #C3CDD5;border-radius:14px;background:#F7F9FA;color:var(--th-900,#2F6E9B);font-size:calc(var(--fs-body) * var(--ft-scale));font-weight:700}
-@media (min-width:820px) and (orientation:landscape){.ft-fput{grid-template-columns:320px}}
+/* 10.74.0：横長で 320px だけにする決まりはやめた（app.js の .ft-fput、どの向きでも2列） */
 /* 手書きのタイトル */
 .ft-inktitle{width:100%;max-width:360px;border:0;outline:0;background:transparent;text-align:center;font-size:max(16px, calc(var(--fs-subhead) * var(--ft-scale)));font-weight:700;color:var(--tx-1);padding:2px 0}
 .ft-inktitle::placeholder{color:var(--tx-5);font-weight:400}
@@ -1943,3 +1943,37 @@ button.ft-ccell-date{border:0}
 /* 10.0.2 横に振れすぎない（縦向きの画面） */
 html{overscroll-behavior-x:none}
 body{overflow-x:clip}
+
+/* ===== 10.75.0 計画のリスト（記録のリストと同じ札）・手順の期限・線路図 ===== */
+.ft-pview{flex:none}
+.ft-pview button{min-width:64px;min-height:34px}
+.ft-pitems{margin-top:2px}
+.ft-padd.ft-addwk{margin-top:10px;min-height:48px}
+/* 手順の期限（札の中）。2日以内＝淡い色の札、過ぎた＝赤、ほか＝灰色の日付だけ */
+.ft-stepdue{flex:none;align-self:flex-start;margin-top:2px;padding:1px 8px;border-radius:999px;font-size:calc(var(--fs-label) * var(--ft-scale));font-weight:700;line-height:1.5;color:#8C8C8C}
+.ft-stepdue.near{background:var(--th-50,#E8F7FF);color:var(--th-900,#0A72A8)}
+.ft-stepdue.late{background:var(--ac-late-bg,#FDECEC);color:var(--ac-late-fg,#C62828)}
+/* 手順の期限（直す画面）。所要時間の欄と同じ場所・同じ幅 */
+.ft-stepdue-in{flex:none;min-width:58px;min-height:36px;padding:0 10px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;color:#B5B5B5;font-size:calc(var(--fs-body-sm) * var(--ft-scale));font-weight:700;font-variant-numeric:tabular-nums}
+.ft-stepdue-in.on{background:var(--th-50,#E8F7FF);color:var(--th-900,#0A72A8)}
+/* 線路図 */
+.ft-rail-wrap{margin-top:4px}
+.ft-rail{position:relative;margin:0 -4px}
+.ft-rail-d{position:absolute;left:0;height:18px;line-height:18px;text-align:right;font-size:calc(11.5px * var(--ft-scale));font-weight:700;color:#8C8C8C}
+.ft-rail-d.today{color:#E5383B}
+.ft-rail-gl{position:absolute;right:0;height:0;border-top:1px solid #EEF1F4}
+.ft-rail-gl.today{border-top-color:#F5C2C3}
+.ft-rail-gl.goal{border-top-style:dashed}
+.ft-rail-ln{position:absolute;width:4px;border-radius:2px}
+.ft-rail-dot{position:absolute;width:12px;height:12px;border-radius:999px;box-sizing:border-box;z-index:2}
+.ft-rail-dot.s{background:#fff;border:3px solid}
+.ft-rail-step{position:absolute;width:6px;height:6px;border-radius:999px;background:#fff;z-index:2}
+.ft-rail-step.done{background:#C9C9C9}
+.ft-rail-lb{position:absolute;z-index:3;text-align:left;background:#fff;padding:0 6px 0 2px;border-radius:6px;font-size:calc(13px * var(--ft-scale));line-height:19px;font-weight:700;color:#262626}
+.ft-rail-lb .w{margin-left:6px;font-weight:400;font-size:calc(11.5px * var(--ft-scale));color:#8C8C8C;white-space:nowrap}
+.ft-rail-lb.done .n{color:#A3A3A3;text-decoration:line-through}
+.ft-rail-nd{margin-top:14px;padding-top:10px;border-top:1px solid #EEF1F4}
+.ft-rail-ndh{font-size:calc(var(--fs-label) * var(--ft-scale));font-weight:700;color:var(--tx-3);margin-bottom:2px}
+.ft-rail-ndi{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;text-align:left;font-size:calc(var(--fs-body-sm) * var(--ft-scale));font-weight:700;color:#262626}
+.ft-rail-ndi i{flex:none;width:10px;height:10px;border-radius:999px;border:2px solid #C9C9C9}
+.ft-rail-ndi.done span{color:#A3A3A3;text-decoration:line-through}
