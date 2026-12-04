@@ -17836,7 +17836,7 @@ function themeColorOf(themeKey) {
    ============================================================ */
 const ACCENTS = [
     /* def＝はじめの色（COLORS のキー）。10.5.0〜「標準」という別の丸はやめ、ほかの行と同じ12色から選ぶ */
-    { key: "joy", label: "楽しみな予定", def: "red" },
+    /* 楽しみな予定（joy）は 10.67.0 で外した。あと何日の札は、その予定の「種類」の色とアイコンで出す */
     { key: "late", label: "期限切れ", def: "red" },
 ];
 function mixHex(a, b, t) {
@@ -18100,8 +18100,12 @@ const DEFAULT_PREFS = {
     motion: true,
     fontSize: "s",
     typeColor: { ...DEFAULT_TYPE_COLOR },
-    /* 予定の3つのわくに、どの色を当てるか */
+    /* 予定の3つのわくに、どの色を当てるか。10.67.0 で「予定の種類」（schedKinds）に置きかえた。
+       前の版へ戻したときのために、入れ物は残す（表示設定からは外した） */
     schedColor: { ...DEFAULT_SCHEDULE_COLORS },
+    /* 予定の種類（10.67.0〜）。schedKindsOf を通して読むこと（null ＝ はじめの3つ）。
+       **ここで DEFAULT_SCHED_KINDS を読まないこと。** この下で決めているので、読み込みの時点ではまだ無い */
+    schedKinds: null,
     typeName: {}, // 記録の種類の呼び名を変えたいとき
     /* しるしの色（10.1.0〜。ACCENTS）。{ joy: "teal" } のように、変えたものだけ持つ。無い＝標準 */
     accent: {},
@@ -18143,6 +18147,10 @@ async function loadPrefs() {
             schedColor: { ...DEFAULT_SCHEDULE_COLORS, ...((p && p.schedColor) || {}) },
             typeName: { ...((p && p.typeName) || {}) },
             accent: { ...((p && p.accent && typeof p.accent === "object") ? p.accent : {}) },
+            /* 予定の種類（10.67.0〜）。無い古い設定は、前の3つのわくから一度だけ作る（migrateSchedKinds） */
+            schedKinds: migrateSchedKinds(raw ? p : null),
+            /* 前の版の設定から種類を作った印（読み込みのあとで、使っていない「色2」「色3」を外す。保存はしない） */
+            ...((raw && p && !(Array.isArray(p.schedKinds) && p.schedKinds.length) && p.schedColor) ? { __kindsFromOld: true } : {}),
             /* 「新しい順」は廃止した。**むかしの値が残っていたら、時間順に読み替える。** */
             recordOrder: (p && p.recordOrder === "recent") ? "recent" : "old",
             /* フォルダと計画の並び順を分けた（2.13.0〜）。
@@ -18152,7 +18160,7 @@ async function loadPrefs() {
         };
     }
     catch (e) {
-        return { ...DEFAULT_PREFS, typeColor: { ...DEFAULT_TYPE_COLOR }, typeName: {}, accent: {} };
+        return { ...DEFAULT_PREFS, typeColor: { ...DEFAULT_TYPE_COLOR }, typeName: {}, accent: {}, schedKinds: DEFAULT_SCHED_KINDS.map((k) => ({ ...k })) };
     }
 }
 const persistPrefs = (p) => storageSet(PREF_KEY, JSON.stringify(p));
@@ -18185,20 +18193,125 @@ function planColorOf(plan, fallback) {
     const art = plan && plan.icon && ICON_ART[plan.icon];
     return art && art.color ? colorOf(art.color) : fallback;
 }
-/* 予定の「わく」から、いまの色をひく */
-function useSchedColor() {
+/* ============================================================
+   予定の種類（10.67.0〜）
+   表示設定で「名前・アイコン・色」の組を作り、予定ではその中から1つえらぶ。
+   ・prefs.schedKinds ＝ [{ id, name, icon, color, fixed? }]。並びが、えらぶ紙の並び
+   ・**fixed（「予定」）は1つだけ。消せない。** 新しい予定と、種類を消した予定はこれになる
+   ・記録は r.kind（種類の id）だけ持つ。**色やアイコンを記録に持たせないこと。**
+     種類の色を変えたとき、その種類の予定がまとめて変わらなくなる
+   ・r.kind が無い古い予定：わく（r.color）が c2/c3 で、同じ id の種類があればそれ、
+     楽しみ（r.joy）なら「楽しみ」、ほかは fixed。**記録は書きかえない**（前の版へ戻せるように）
+   ============================================================ */
+const KIND_ICONS = {
+    calendar: { label: "カレンダー", d: ["M8 2v4", "M16 2v4", "M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M3 10h18"] },
+    star: { label: "ほし", d: ["M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"] },
+    briefcase: { label: "かばん", d: ["M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16", "M4 6h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"] },
+    plane: { label: "ひこうき", d: ["M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"] },
+    music: { label: "おんぷ", d: ["M9 18V5l12-2v13", "M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0", "M15 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0"] },
+    heart: { label: "ハート", d: ["M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"] },
+    cup: { label: "カップ", d: ["M17 8h1a4 4 0 1 1 0 8h-1", "M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z", "M6 2v2", "M10 2v2", "M14 2v2"] },
+    cake: { label: "ケーキ", d: ["M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8", "M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1", "M2 21h20", "M7 8v3", "M12 8v3", "M17 8v3"] },
+    gift: { label: "プレゼント", d: ["M3 8h18v4H3z", "M12 8v13", "M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7", "M7.5 8a2.5 2.5 0 0 1 0-5C9 3 12 8 12 8s3-5 4.5-5a2.5 2.5 0 0 1 0 5"] },
+    book: { label: "本", d: ["M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"] },
+    home: { label: "いえ", d: ["M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M9 22V12h6v10"] },
+    car: { label: "くるま", d: ["M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9L18 10l-2.7-3.6A2 2 0 0 0 13.7 6H8.3a2 2 0 0 0-1.6.8L4 10l-1.5 1.1C1.7 11.3 1 12.1 1 13v3c0 .6.4 1 1 1h2", "M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M9 17h6"] },
+    dumbbell: { label: "うんどう", d: ["M6 5v14", "M18 5v14", "M3 8v8", "M21 8v8", "M6 12h12"] },
+    users: { label: "ひと", d: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"] },
+};
+/* 線のアイコン。KIND_ICONS のキーを受ける */
+function KindIcon({ icon, size = 16, color, strokeWidth = 2, className }) {
+    const it = KIND_ICONS[icon] || KIND_ICONS.calendar;
+    return react_1.default.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: color || "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", className, "aria-hidden": "true", focusable: "false" },
+        it.d.map((d, i) => react_1.default.createElement("path", { key: i, d })));
+}
+/* はじめから入っている種類（持ち主の指定：予定・楽しみ・仕事の3つ） */
+const DEFAULT_SCHED_KINDS = [
+    { id: "plan", name: "予定", icon: "calendar", color: "sky", fixed: true },
+    { id: "joy", name: "楽しみ", icon: "star", color: "amber" },
+    { id: "work", name: "仕事", icon: "briefcase", color: "indigo" },
+];
+/* 種類の一覧を、いつも使える形にそろえる（fixed がちょうど1つ・キーが正しい） */
+function schedKindsOf(prefs) {
+    const raw = prefs && Array.isArray(prefs.schedKinds) && prefs.schedKinds.length ? prefs.schedKinds : DEFAULT_SCHED_KINDS;
+    const seen = new Set();
+    let out = raw.filter((k) => k && typeof k.id === "string" && !seen.has(k.id) && seen.add(k.id)).map((k) => ({
+        id: k.id, name: String(k.name || "").trim() || "名前なし",
+        icon: KIND_ICONS[k.icon] ? k.icon : "calendar",
+        color: COLORS.some((c) => c.key === k.color) ? k.color : "sky",
+        fixed: !!k.fixed,
+    }));
+    const fx = out.findIndex((k) => k.fixed);
+    if (fx < 0)
+        out = [{ ...DEFAULT_SCHED_KINDS[0] }, ...out.filter((k) => k.id !== DEFAULT_SCHED_KINDS[0].id)];
+    else
+        out = out.map((k, i) => (i === fx ? k : { ...k, fixed: false }));
+    return out;
+}
+/* 10.66.0 までの設定を読んだとき（schedKinds が無い）に、一度だけ作る種類の一覧。
+   予定は前の「1つめの色」、使っていた2つめ・3つめのわくは「色2」「色3」として残す（あとで消せる） */
+function migrateSchedKinds(p) {
+    if (p && Array.isArray(p.schedKinds) && p.schedKinds.length)
+        return schedKindsOf(p);
+    if (!p || !p.schedColor)
+        return DEFAULT_SCHED_KINDS.map((k) => ({ ...k }));
+    const ok = (c) => COLORS.some((x) => x.key === c);
+    const sc = p.schedColor;
+    const out = DEFAULT_SCHED_KINDS.map((k) => ({ ...k }));
+    if (ok(sc.c1))
+        out[0].color = sc.c1;
+    out.push({ id: "c2", name: "色2", icon: "calendar", color: ok(sc.c2) ? sc.c2 : "amber" });
+    out.push({ id: "c3", name: "色3", icon: "calendar", color: ok(sc.c3) ? sc.c3 : "slate" });
+    return out;
+}
+function kindOfRec(kinds, r) {
+    const fixed = kinds.find((k) => k.fixed) || kinds[0];
+    if (!r)
+        return fixed;
+    if (r.kind) {
+        const k = kinds.find((x) => x.id === r.kind);
+        return k || fixed;
+    }
+    if (r.color === "c2" || r.color === "c3") {
+        const k = kinds.find((x) => x.id === r.color);
+        if (k)
+            return k;
+    }
+    if (r.joy) {
+        const k = kinds.find((x) => x.id === "joy");
+        if (k)
+            return k;
+    }
+    return fixed;
+}
+function useSchedKinds() {
     const prefs = react_1.default.useContext(PrefsContext) || DEFAULT_PREFS;
-    const map = prefs.schedColor || DEFAULT_SCHEDULE_COLORS;
-    return (slot) => (slot && map[slot] ? colorOf(map[slot]) : null);
+    return (0, react_1.useMemo)(() => schedKindsOf(prefs), [prefs.schedKinds]); // eslint-disable-line
+}
+/* 予定 → その種類。{ id, name, icon, color, fixed, col（COLORS の色） } */
+function useKindOf() {
+    const kinds = useSchedKinds();
+    return (r) => { const k = kindOfRec(kinds, r); return { ...k, col: colorOf(k.color) }; };
+}
+/* 予定の色をひく（10.67.0〜 種類の色）。**記録（r）を渡すこと。**
+   前の版の呼び方（わくの名前 "c1" など）を渡されたときは、その id の種類か「予定」の色 */
+function useSchedColor() {
+    const kinds = useSchedKinds();
+    return (x) => {
+        if (x && typeof x === "object")
+            return colorOf(kindOfRec(kinds, x).color);
+        const k = (x && kinds.find((k2) => k2.id === x)) || kinds.find((k2) => k2.fixed) || kinds[0];
+        return colorOf(k.color);
+    };
 }
 function useTypeColor(type) {
     const map = react_1.default.useContext(ColorContext) || DEFAULT_TYPE_COLOR;
     const prefs = react_1.default.useContext(PrefsContext);
     /* **予定の色を、ここで別に決めないこと。** しるしと札で色が食い違う。
-       予定は「スケジュールの色」の1つめのわくにそろえる */
+       予定は「予定の種類」の「予定」（fixed）の色にそろえる（10.67.0〜） */
     if (type === "schedule") {
-        const sc = (prefs && prefs.schedColor) || DEFAULT_SCHEDULE_COLORS;
-        return colorOf(sc.c1);
+        const ks = schedKindsOf(prefs);
+        return colorOf((ks.find((k) => k.fixed) || ks[0]).color);
     }
     const key = map[type] || DEFAULT_TYPE_COLOR[type];
     return key ? colorOf(key) : themeColorOf(prefs && prefs.theme);
@@ -24253,6 +24366,8 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
             react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-5 pb-28 ft-col" },
                 err && react_1.default.createElement("p", { className: "fs-body-sm font-bold text-rose-700 mb-3" }, err),
                 (rec.type === "schedule" || rec.type === "checklist") && (react_1.default.createElement("input", { value: rec.title, onChange: (e) => set({ title: e.target.value }), placeholder: "タイトル", className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } })),
+                /* 予定の種類（10.67.0〜）。タイトルのすぐ下。押すと下から種類の紙 */
+                rec.type === "schedule" && react_1.default.createElement(KindRow, { rec: rec, onPick: (id) => set(id === "joy" && rec.scope === "day" ? { kind: id, joy: true } : { kind: id }) }),
                 /* ②終日・開始・終了・繰り返し。既定は折りたたみ、要約タップで展開 */
                 rec.type === "checklist" && (react_1.default.createElement(WhenCollapse, { rec: rec, onChange: set, summary: checklistWhenSummary(rec), open: whenOpen, onToggle: () => setWhenOpen((v) => !v) },
                     react_1.default.createElement(RowCard, { className: "mb-3" },
@@ -24300,22 +24415,12 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                     !rec.byDue && react_1.default.createElement(RepeatRow, { value: rec.repeat, onChange: (v) => set({ repeat: v }), scope: rec.scope }))),
                 /* 楽しみ（2.31.0〜）。オンにした予定は、Today の上に「あと何日」で出る */
                 rec.type === "schedule" && rec.scope === "day" && (react_1.default.createElement(RowCard, { className: "mb-3" },
-                    react_1.default.createElement(SheetRow, { label: "\u697D\u3057\u307F", last: true },
-                        react_1.default.createElement(Switch, { on: !!rec.joy, label: "\u697D\u3057\u307F", onChange: (v) => set({ joy: v }) })))),
+                    react_1.default.createElement(SheetRow, { label: "あと何日に出す", last: true, help: "Today の上に「あと何日」の札で出ます。種類で「楽しみ」をえらぶと、自動でオンになります。" },
+                        react_1.default.createElement(Switch, { on: !!rec.joy, label: "あと何日に出す", onChange: (v) => set({ joy: v }) })))),
                 /* ④場所（単独。ほかの単独項目と同じ、枠つきの1行の欄） */
                 rec.type === "schedule" && (react_1.default.createElement("input", { value: rec.placeUrl, onChange: (e) => set({ placeUrl: e.target.value }), placeholder: "\u5834\u6240\u3001\u30D3\u30C7\u30AA\u901A\u8A71\u306A\u3069", inputMode: "url", className: inputCls + " mb-3" })),
-                /* ⑤色・メモ を、ひとつの白いカードにまとめる */
+                /* ⑤メモ。色の欄は 10.67.0 でやめた（「種類」で決める） */
                 rec.type === "schedule" && (react_1.default.createElement(GroupCard, { className: "mb-3" },
-                    react_1.default.createElement("div", { className: "flex items-center gap-2" },
-                        react_1.default.createElement("span", { className: "fs-subhead text-neutral-900 shrink-0" }, "\u8272"),
-                        react_1.default.createElement("span", { className: "flex-1" }),
-                        react_1.default.createElement("span", { className: "flex items-center gap-1.5" }, SCHEDULE_SLOTS.map((slot) => {
-                            const c = slotColor(slot);
-                            const on = (rec.color || "") === slot;
-                            return (react_1.default.createElement("button", { key: slot, type: "button", onClick: () => set({ color: slot }), "aria-label": c.label, "aria-pressed": on, className: "w-10 h-10 rounded-full border-2 flex items-center justify-center ft-tap "
-                                    + (on ? "border-th-800" : "border-transparent") },
-                                react_1.default.createElement("span", { className: "w-6 h-6 rounded-full", style: { background: c.mid } })));
-                        }))),
                     react_1.default.createElement(TextArea, { bare: true, value: rec.body, onChange: (e) => set({ body: e.target.value }), minRows: 2, placeholder: "\u30E1\u30E2" }))),
                 /* ---- メモ（①終日・日付 ②メモ ③写真を選ぶ）。
                    ②→③の間は、ほかと同じふだんの余白（mb-3）にそろえる ---- */
@@ -24370,6 +24475,154 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
    ＋を押したあとの「記録の種類」
    **ここは順に現れさせないこと。** 開いた瞬間から選べるほうがよい
    ============================================================ */
+/* ============================================================
+   予定の種類の部品（10.67.0〜）
+   ============================================================ */
+/* 種類のしるし（角の丸い四角に線のアイコン）。記録の札・えらぶ紙・設定で同じ形 */
+function KindBadge({ kind, size = 26, icon = 15, style }) {
+    const c = colorOf(kind.color);
+    return react_1.default.createElement("span", { className: "ft-kbadge", style: { width: size, height: size, borderRadius: Math.round(size * 0.3), background: mixHex(c.soft, c.line, 0.6), ...(style || {}) } },
+        react_1.default.createElement(KindIcon, { icon: kind.icon, size: icon, color: c.deep }));
+}
+/* 予定の入力画面の「種類」の1行。押すと下から種類の紙 */
+function KindRow({ rec, onPick }) {
+    const ce = react_1.default.createElement;
+    const kinds = useSchedKinds();
+    const k = kindOfRec(kinds, rec);
+    const [open, setOpen] = (0, react_1.useState)(false);
+    return ce(react_1.default.Fragment, null,
+        ce(RowCard, { className: "mb-3" },
+            ce("button", { type: "button", onClick: () => setOpen(true), className: "w-full flex items-center gap-2 px-4 py-2 min-h-[58px] text-left ft-tap ft-tap-card" },
+                ce("span", { className: "fs-subhead text-neutral-900 shrink-0" }, "種類"),
+                ce("span", { className: "flex-1" }),
+                ce(KindBadge, { kind: k, size: 28, icon: 16 }),
+                ce("span", { className: "fs-body text-neutral-700 min-w-0 truncate" }, k.name),
+                ce(lucide_react_1.ChevronRight, { size: 18, className: "text-neutral-400 shrink-0" }))),
+        open && ce(KindPickSheet, { kinds, value: k.id, onCancel: () => setOpen(false), onPick: (id) => { setOpen(false); onPick(id); } }));
+}
+/* 種類をえらぶ紙。押した時点で決まって閉じる */
+function KindPickSheet({ kinds, value, onPick, onCancel }) {
+    const ce = react_1.default.createElement;
+    const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_SHEET_MS);
+    const close = () => requestClose(onCancel);
+    return ce("div", { className: "ft-sheet-wrap flex items-end justify-center", style: { zIndex: 2147483000 }, onClick: close },
+        ce(BackgroundLock, null),
+        ce("div", { className: "absolute inset-0 bg-black/40 " + (closing ? "anim-fade-out" : "anim-fade") }),
+        ce("div", { className: "relative w-full max-w-lg bg-white rounded-t-2xl border-t border-neutral-100 shadow-lg flex flex-col ft-sheet-box " + (closing ? "anim-sheet-out" : "anim-sheet"), onClick: (e) => e.stopPropagation(), style: SAFE_BOTTOM(12) },
+            ce("div", { className: "flex items-center justify-between px-4 py-3 border-b border-neutral-200 shrink-0" },
+                ce("span", { className: "font-display fs-subhead text-neutral-900" }, "種類"),
+                ce("button", { type: "button", onClick: close, "aria-label": "閉じる", className: "min-w-[52px] min-h-[46px] flex items-center justify-center rounded-xl text-neutral-500 hover:bg-neutral-100" },
+                    ce(lucide_react_1.X, { size: 28 }))),
+            ce("div", { className: "ft-sheet-body overflow-y-auto px-4 pt-3 pb-1" },
+                ce("div", { className: "ft-kpick" }, kinds.map((k) => {
+                    const on = k.id === value;
+                    const c = colorOf(k.color);
+                    return ce("button", { key: k.id, type: "button", "aria-pressed": on, onClick: () => requestClose(() => onPick(k.id)), className: "ft-kpick-i ft-tap" + (on ? " on" : ""), style: on ? { background: c.soft, borderColor: c.deep } : undefined },
+                        ce(KindBadge, { kind: k, size: 36, icon: 19 }),
+                        ce("span", { className: "fs-body-sm text-neutral-900 ft-kpick-n" }, k.name));
+                })),
+                ce("p", { className: "fs-caption text-neutral-500 py-3" }, "種類を増やす・直す・並べ替えるのは、表示設定の「予定の種類」で。"))));
+}
+/* 表示設定の「予定の種類」の紙。下書き（kinds）を直して、決定で表示設定の下書きへ返す。
+   ・行を押す → その種類を直す紙（KindEditSheet）
+   ・「並べ替え」→ 行の右の ≡ をつまんで上下へ（指を離した位置で決まる）
+   ・**fixed（「予定」）は消せない。** アイコン・色・名前は変えられる */
+function KindsSheet({ kinds: initial, onCancel, onDone }) {
+    const ce = react_1.default.createElement;
+    const [kinds, setKinds] = (0, react_1.useState)(() => schedKindsOf({ schedKinds: initial }).map((k) => ({ ...k })));
+    const [edit, setEdit] = (0, react_1.useState)(null); // { ...kind } または { id: "", ... }（新しく）
+    const [sorting, setSorting] = (0, react_1.useState)(false);
+    const [drag, setDrag] = (0, react_1.useState)(null); // つまんでいる種類の id
+    const acts = react_1.default.useContext(RecordActionsContext);
+    const recs = (acts && acts.records) || [];
+    const count = (k) => recs.filter((r) => r.type === "schedule" && kindOfRec(kinds, r).id === k.id).length;
+    const fixed = kinds.find((k) => k.fixed);
+    const save = (k) => {
+        const name = String(k.name || "").trim().slice(0, 12) || "名前なし";
+        if (!k.id)
+            setKinds((ks) => [...ks, { id: "k" + uid(), name, icon: k.icon, color: k.color }]);
+        else
+            setKinds((ks) => ks.map((x) => (x.id === k.id ? { ...x, name, icon: k.icon, color: k.color } : x)));
+        setEdit(null);
+    };
+    const remove = (k) => { setKinds((ks) => ks.filter((x) => x.id !== k.id)); setEdit(null); };
+    /* 並べ替え：つまんだ行を、指が1行ぶん動くたびに1つずらす。**状態の更新関数の中で別の状態を変えないこと**（覚えは ref） */
+    const dragRef = (0, react_1.useRef)(null);
+    const grip = (k) => ({
+        onPointerDown: (e) => {
+            e.stopPropagation();
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+            const row = e.currentTarget.closest(".ft-krow");
+            dragRef.current = { id: k.id, y: e.clientY, h: row ? row.getBoundingClientRect().height : 58 };
+            setDrag(k.id);
+        },
+        onPointerMove: (e) => {
+            const d = dragRef.current;
+            if (!d || d.id !== k.id)
+                return;
+            const dy = e.clientY - d.y;
+            if (Math.abs(dy) < d.h * 0.6)
+                return;
+            const step = dy > 0 ? 1 : -1;
+            const at = kinds.findIndex((x) => x.id === k.id), to = at + step;
+            if (to < 0 || to >= kinds.length)
+                return;
+            const n = kinds.slice(); n.splice(at, 1); n.splice(to, 0, kinds[at]);
+            d.y += step * d.h;
+            setKinds(n);
+        },
+        onPointerUp: () => { dragRef.current = null; setDrag(null); },
+        onPointerCancel: () => { dragRef.current = null; setDrag(null); },
+    });
+    return ce(react_1.default.Fragment, null,
+        ce(SheetDialog, { title: "予定の種類", confirmLabel: "決定", onCancel, onConfirm: () => onDone(kinds) },
+            ce("p", { className: "fs-caption text-neutral-500 mb-3 leading-relaxed" }, "名前・アイコン・色の組を作っておくと、予定の入力でえらべます。「" + (fixed ? fixed.name : "予定") + "」は消せません。種類を消すと、その種類の予定は「" + (fixed ? fixed.name : "予定") + "」になります（予定そのものは消えません）。"),
+            ce("div", { className: "flex items-center justify-between mb-2" },
+                ce("span", { className: "fs-label font-bold text-neutral-500" }, "上から、えらぶ紙に並ぶ順"),
+                ce("button", { type: "button", onClick: () => { setSorting((v) => !v); setDrag(null); dragRef.current = null; }, className: "h-9 px-1 fs-body font-bold text-th-900 ft-tap" }, sorting ? "完了" : "並べ替え")),
+            ce(RowCard, { className: "mb-3" }, kinds.map((k, i) => ce("div", { key: k.id, className: "ft-krow" + (i ? " border-t border-neutral-200" : "") + (drag === k.id ? " drag" : "") },
+                ce("button", { type: "button", disabled: sorting, onClick: () => setEdit({ ...k }), className: "flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-2 min-h-[58px] text-left ft-tap ft-tap-card" },
+                    ce(KindBadge, { kind: k, size: 32, icon: 18 }),
+                    ce("span", { className: "flex-1 min-w-0" },
+                        ce("span", { className: "block fs-subhead text-neutral-900 break-words" }, k.name),
+                        k.fixed ? ce("span", { className: "block fs-caption text-neutral-500" }, "消せません（ふだんの予定）") : null),
+                    !sorting && recs.length ? ce("span", { className: "fs-label text-neutral-400 tabular-nums shrink-0" }, count(k) + "件") : null,
+                    !sorting ? ce(lucide_react_1.ChevronRight, { size: 18, className: "text-neutral-400 shrink-0" }) : null),
+                sorting ? ce("button", { type: "button", "aria-label": k.name + "を動かす", className: "ft-kgrip", ...grip(k) },
+                    ce(lucide_react_1.Menu, { size: 20 })) : null))),
+            sorting ? ce("p", { className: "fs-caption text-neutral-500 mb-3" }, "右の ≡ をつまんで上下に動かします。") : null,
+            ce("button", { type: "button", onClick: () => setEdit({ id: "", name: "", icon: "star", color: "teal" }), className: "w-full min-h-[50px] rounded-2xl border border-neutral-200 bg-white flex items-center justify-center gap-1.5 fs-body font-bold text-th-900 ft-tap ft-tap-card" },
+                ce(lucide_react_1.Plus, { size: 18 }), "種類を追加")),
+        edit && ce(KindEditSheet, { kind: edit, n: edit.id ? count(edit) : 0, fixedName: fixed ? fixed.name : "予定", onCancel: () => setEdit(null), onSave: save, onDelete: edit.id && !edit.fixed ? () => remove(edit) : null }));
+}
+/* 種類を1つ直す（作る）紙 */
+function KindEditSheet({ kind, n, fixedName, onCancel, onSave, onDelete }) {
+    const ce = react_1.default.createElement;
+    const [k, setK] = (0, react_1.useState)(kind);
+    const [ask, setAsk] = (0, react_1.useState)(false);
+    const c = colorOf(k.color);
+    return ce(react_1.default.Fragment, null,
+        ce(SheetDialog, { title: kind.id ? "種類を直す" : "種類を追加", confirmLabel: "決定", onCancel, onConfirm: () => onSave(k), disabled: !String(k.name || "").trim(),
+            midBtn: onDelete ? ce("button", { type: "button", onClick: () => setAsk(true), className: BTN_DANGER + " btn-h-lg px-4 fs-subhead shrink-0" }, ce(lucide_react_1.Trash2, { size: 17 })) : null },
+            ce("div", { className: "flex items-center gap-3 mb-4" },
+                ce(KindBadge, { kind: k, size: 52, icon: 26 }),
+                ce("label", { className: "flex-1 min-w-0" },
+                    ce("span", { className: "block fs-caption text-neutral-500 mb-1" }, "名前"),
+                    ce("input", { value: k.name, maxLength: 12, onChange: (e) => setK({ ...k, name: e.target.value }), placeholder: "例：おけいこ", className: "ft-input w-full rounded-xl border border-neutral-300 px-3 py-2 bg-white" }))),
+            ce("p", { className: "fs-label font-bold text-neutral-500 mb-2" }, "アイコン"),
+            ce("div", { className: "ft-kicons mb-4" }, Object.keys(KIND_ICONS).map((key) => {
+                const on = k.icon === key;
+                return ce("button", { key, type: "button", "aria-label": KIND_ICONS[key].label, "aria-pressed": on, onClick: () => setK({ ...k, icon: key }), className: "ft-kicon ft-tap", style: on ? { background: c.deep, color: "#FFFFFF" } : undefined },
+                    ce(KindIcon, { icon: key, size: 20 }));
+            })),
+            ce("p", { className: "fs-label font-bold text-neutral-500 mb-2" }, "色"),
+            ce("div", { className: "ft-kcolors" }, COLORS.map((col) => {
+                const on = k.color === col.key;
+                return ce("button", { key: col.key, type: "button", "aria-label": col.label, "aria-pressed": on, onClick: () => setK({ ...k, color: col.key }), className: "ft-kcolor ft-tap" + (on ? " on" : "") },
+                    ce("span", { style: { background: col.mid } }, on ? ce(lucide_react_1.Check, { size: 15, strokeWidth: 3 }) : null));
+            }))),
+        ask && ce(ConfirmDialog, { title: "「" + (kind.name || "") + "」を消しますか", body: (n ? "この種類の予定 " + n + "件は「" + fixedName + "」のアイコンと色になります。" : "") + "予定そのものは消えません。", confirmLabel: "消す", onCancel: () => setAsk(false), onConfirm: () => { setAsk(false); onDelete(); } }));
+}
 function TypeRow({ t, onPick, label, icon, colorKey, danger }) {
     const N = useTypeNames();
     /* しるしは変えたいが色はほかにそろえたい、というときに colorKey で借りる */
@@ -24799,12 +25052,17 @@ function QuotedBySheet({ id, onClose }) {
                 })),
                 !src && ce("p", { className: "fs-caption text-neutral-400 mt-3 text-center" }, "\u3082\u3068\u306E\u30E1\u30E2\u306F\u524A\u9664\u3055\u308C\u3066\u3044\u307E\u3059")))));
 }
-function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable = true, selected, onSelect, onLongSelect, lineUp, lineDown, onPin, showDate, hits, hitWords, hideFolder }) {
+/* 長押しで選ぶ形に入った時刻（直後の click を捨てるため） */
+const LONG_SELECT_AT = { t: 0 };
+function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable = true, selected, onSelect, onLongSelect, lineUp, lineDown, onPin, showDate, hits, hitWords, hideFolder, timeCol }) {
     const N = useTypeNames();
     /* 予定は、えらんだ「わく」の色を使う（無ければ表示設定の色）。
        あとで表示設定の色を変えると、そのわくの予定がまとめて変わる */
-    const slotColor = useSchedColor();
-    const color = (r.type === "schedule" && (slotColor(r.color) || slotColor("c1"))) || useTypeColor(r.type);
+    /* 予定は「種類」の色とアイコン（10.67.0〜）。ほかは記録の種類の色。**フックを条件の中で呼ばないこと** */
+    const kindOf = useKindOf();
+    const typeCol = useTypeColor(r.type);
+    const kind = r.type === "schedule" ? kindOf(r) : null;
+    const color = kind ? kind.col : typeCol;
     const [moving, setMoving] = (0, react_1.useState)(null);
     const [photo, setPhoto] = (0, react_1.useState)(null); // 大きく見ている写真の番号
     const acts = react_1.default.useContext(RecordActionsContext);
@@ -24830,7 +25088,10 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
        万一取りこぼしても、カード側の開く/たたむ・選ぶが誤って動かないための
        二重の安全策として isFromLink を見る */
     const tap = (e) => { if (isFromLink(e))
-        return; if (selectMode && selectable)
+        return;
+        /* 長押しで選ぶ形に入った直後の click（指を離したときのもの）で、えらんだ札を外さないこと（10.67.0〜） */
+        if (Date.now() - LONG_SELECT_AT.t < 650)
+            return; if (selectMode && selectable)
         onSelect(r); };
     /* カード本体をタップしたら、開く/たたむを切り替える。
        **右上のボタンやチェックなどは、それぞれ e.stopPropagation() 済みなので、
@@ -24873,6 +25134,7 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
                 press.current.fired = true;
                 press.current.t = null;
                 setPressing(false);
+                LONG_SELECT_AT.t = Date.now();
                 try {
                     if (navigator.vibrate)
                         navigator.vibrate(8);
@@ -24899,55 +25161,53 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
             }
         },
     };
-    return (react_1.default.createElement("div", { onClick: tap, ...pressProps, className: (selectMode ? "relative flex gap-1.5 pb-2.5 pl-4 pr-4 " + (selectable ? "ft-tap ft-tap-card ft-hold cursor-pointer" : "") : CARD_SLOT), style: selectMode && !selectable ? { opacity: 0.55 } : undefined },
-        !selectMode && (lineUp || lineDown) && (react_1.default.createElement(react_1.default.Fragment, null,
-            react_1.default.createElement("span", { className: "absolute", "aria-hidden": "true", style: {
-                    left: 7, width: 2, background: color.mid, opacity: 0.45,
-                    top: lineUp ? 0 : "50%", bottom: lineDown ? 0 : "50%",
-                } }),
-            react_1.default.createElement("span", { className: "absolute rounded-full", "aria-hidden": "true", style: { left: 3, top: "50%", marginTop: -5, width: 10, height: 10, background: color.mid } }))),
-        selectMode && (react_1.default.createElement("span", { className: "w-11 shrink-0 relative flex justify-center" }, selectable ? (react_1.default.createElement("span", { className: "absolute top-3 w-6 h-6 rounded-full border-2 flex items-center justify-center", style: selected ? { background: color.deep, borderColor: color.deep } : { borderColor: "#C4C4C4", background: "#FFFFFF" } }, selected && react_1.default.createElement("span", { key: "on", className: "flex text-white ft-check-in" },
-            react_1.default.createElement(lucide_react_1.Check, { size: 15, strokeWidth: 3.5, className: "thick" })))) : (react_1.default.createElement("span", { className: "absolute top-3 w-6 h-6 rounded-full border-2 border-dashed", style: { borderColor: "#D4D4D4" } })))),
+    /* ============================================================
+       10.67.0〜 札の形：［左の列（時刻／日付）］［しるしの列（種類のアイコン・串）］［札］
+       ・**3本の縦の線（左の列・しるし・札の左はし）を、どの記録でもずらさないこと。**
+       ・選ぶ形に入っても、左に列を足さない。右上のボタンの箱（同じ幅）がチェックに入れかわるだけ。
+         札の位置も、題名の折り返しも動かない（10.66.0 までは左にチェックの列が増え、札が右へずれ、串が消えていた）
+       ・題名・場所・本文は「…」で切らない。ボタンは右上に浮かせ、題名はその下へまわり込む
+       ============================================================ */
+    const lead = showDate
+        ? (r.date && r.scope !== "stock" ? [Number(r.date.slice(5, 7)) + "/" + Number(r.date.slice(8, 10)), WEEK_LABELS[dowOf(r.date)]] : null)
+        : timeCol ? (r.time ? [r.time, (r.type !== "memo" && r.endTime) ? r.endTime : ""]
+            /* 「終日」の見出しの下では、左の列に「終日」と重ねて書かない（timeCol === "all" のときだけ書く） */
+            : (r.type === "schedule" && r.scope !== "stock" && timeCol === "all" ? ["終日", ""] : ["", ""])) : null;
+    const leadMute = !showDate && lead && lead[0] === "終日";
+    const metaTime = showDate && t && !dueOf(r) ? t : "";
+    const hasMeta = !!(kind || dueOf(r) || metaTime || spansDays(r) || repeated);
+    return (react_1.default.createElement("div", { onClick: tap, ...pressProps, className: "ft-rr ft-slot" + (lead ? "" : " nolead") + (selectMode && selectable ? " ft-tap ft-hold cursor-pointer" : ""), style: selectMode && !selectable ? { opacity: 0.55 } : undefined },
+        lead && react_1.default.createElement("div", { className: "ft-rr-lead" + (showDate ? " date" : "") },
+            react_1.default.createElement("span", { className: "ft-rr-l1 tabular-nums" + (leadMute ? " mute" : ""), style: showDate ? { color: color.deep } : undefined }, lead[0]),
+            lead[1] ? react_1.default.createElement("span", { className: "ft-rr-l2 tabular-nums" }, lead[1]) : null),
+        react_1.default.createElement("div", { className: "ft-rr-rail", "aria-hidden": "true" },
+            lineUp && react_1.default.createElement("i", { className: "up" }),
+            lineDown && react_1.default.createElement("i", { className: "dn" }),
+            kind ? react_1.default.createElement(KindBadge, { kind: kind, size: 26, icon: 15, style: { position: "relative" } })
+                : react_1.default.createElement("span", { className: "ft-kbadge", style: { width: 26, height: 26, borderRadius: 8, background: mixHex(color.soft, color.line, 0.6), color: color.deep, position: "relative" } }, typeIcon(r.type, 15))),
         /* **ft-hold を外さないこと（2.18.1〜）。** 外すと、タップしただけで札に色が付く（app.css） */
-        react_1.default.createElement("article", { onClick: toggleFold, className: "flex-1 min-w-0 px-4 py-3.5 rounded-2xl border relative overflow-hidden ft-tap ft-tap-card ft-hold ft-rec-card "
+        react_1.default.createElement("article", { onClick: toggleFold, className: "ft-rr-card relative ft-tap ft-tap-card ft-hold ft-rec-card "
                 + (pressing ? "ft-pressing " : "")
-                + (selectMode
-                    ? (selected ? "bg-th-50 border-th-800" : "bg-white border-dashed border-neutral-300")
-                    : "bg-white border-neutral-200"), 
-            /* 時刻のある記録は、左のふちを色で塗って、上下の札とつなげる */
-            style: !selectMode && (lineUp || lineDown || r.pinned)
-                ? { boxShadow: `inset 3px 0 0 ${color.mid}` } : undefined },
-            react_1.default.createElement("div", { className: "flex items-center gap-1.5 mb-0.5 ft-rec-hd" },
-                react_1.default.createElement("span", { className: "shrink-0 flex", style: { color: color.deep } }, typeIcon(r.type, 15)),
-                showDate && r.date && r.scope !== "stock" && (react_1.default.createElement("span", { className: "fs-label font-bold tabular-nums", style: { color: color.deep } }, shortDate(r.date))),
-                dueOf(r) ? react_1.default.createElement(DueBadge, { r: r, color: color, onToggle: onToggleItem && !selectMode ? () => onToggleItem(r, "__due") : null }) : t && (isAllDay(r)
-                    ? react_1.default.createElement("span", { className: "fs-label font-bold rounded-md px-1.5 py-[1px] shrink-0", style: { background: color.soft, color: color.deep } }, t)
-                    : react_1.default.createElement("span", { className: "fs-body-sm font-bold tabular-nums text-neutral-800" }, t)),
-                spansDays(r) && (react_1.default.createElement("span", { className: "fs-caption tabular-nums", style: { color: color.deep } },
-                    Number(r.date.slice(5, 7)),
-                    "/",
-                    Number(r.date.slice(8, 10)),
-                    "\u301C",
-                    Number(r.endDate.slice(5, 7)),
-                    "/",
-                    Number(r.endDate.slice(8, 10)))),
-                repeated && react_1.default.createElement(lucide_react_1.Repeat, { size: 12, className: "text-neutral-300 shrink-0" }),
-                react_1.default.createElement("span", { className: "flex-1" }),
-                !selectMode && (react_1.default.createElement("span", { className: "flex items-center gap-0.5 -mr-1.5 -mt-1.5 shrink-0 ft-rec-btns" },
-                    onPin && !r.__repeat && (react_1.default.createElement(TapOnceButton, { onTap: () => onPin(r), "aria-label": r.pinned ? "固定を解除" : "上に固定", "aria-pressed": !!r.pinned, 
-                        /* まるい皿にのせて、押せるものだと分かるようにする */
-                        className: "w-8 h-8 flex items-center justify-center rounded-full ft-tap ft-tap-icon", style: r.pinned
-                            ? { background: color.soft, color: color.deep }
-                            : { background: "#F3F3F5", color: "#9A9AA0" } },
+                + (selectMode && selected ? "on" : "") },
+            /* 右上のボタンの箱。**選ぶ形でも同じ幅のまま**（中身がチェックに入れかわる） */
+            react_1.default.createElement("span", { className: "ft-rr-btns" }, selectMode
+                ? (selectable ? react_1.default.createElement("span", { className: "ft-rr-chk" + (selected ? " on" : "") }, selected && react_1.default.createElement("span", { key: "on", className: "flex text-white ft-check-in" },
+                    react_1.default.createElement(lucide_react_1.Check, { size: 15, strokeWidth: 3.5, className: "thick" }))) : react_1.default.createElement("span", { className: "ft-rr-chk dis" }))
+                : react_1.default.createElement(react_1.default.Fragment, null,
+                    onPin && !r.__repeat && (react_1.default.createElement(TapOnceButton, { onTap: () => onPin(r), "aria-label": r.pinned ? "固定を解除" : "上に固定", "aria-pressed": !!r.pinned, className: "ft-rr-btn ft-tap ft-tap-icon", style: r.pinned ? { background: color.soft, color: color.deep } : undefined },
                         react_1.default.createElement("span", { key: r.pinned ? "on" : "off", className: "flex " + (r.pinned ? "ft-mark" : "") },
                             react_1.default.createElement(lucide_react_1.Pin, { size: 16, fill: r.pinned ? "currentColor" : "none" })))),
-                    /* 引用して書く（2.25.0〜）。メモだけ。編集と同じく画面が開くボタンなので、同じ形にそろえる */
-                    r.type === "memo" && !r.__repeat && acts && acts.onQuote && (react_1.default.createElement("button", { type: "button", onClick: (e) => { e.stopPropagation(); acts.onQuote(r); }, onPointerDown: (e) => e.stopPropagation(), "aria-label": "\u5F15\u7528\u3057\u3066\u66F8\u304F", className: "w-8 h-8 flex items-center justify-center rounded-full text-neutral-500 hover:text-th-800 ft-tap ft-tap-icon", style: { background: "#F3F3F5" } },
-                        react_1.default.createElement(lucide_react_1.Quote, { size: 16 }))),
-                    react_1.default.createElement("button", { type: "button", onClick: (e) => { e.stopPropagation(); onEdit(r); }, onPointerDown: (e) => e.stopPropagation(), "aria-label": "\u7DE8\u96C6", className: "w-8 h-8 flex items-center justify-center rounded-full text-neutral-500 hover:text-th-800 ft-tap ft-tap-icon", style: { background: "#F3F3F5" } },
-                        react_1.default.createElement(lucide_react_1.Pencil, { size: 16 }))))),
-            r.type !== "memo" && recordTitle(r, N) && recordTitle(r, N) !== (N[r.type] || TYPE_LABELS[r.type]) && (react_1.default.createElement("p", { className: "fs-subhead font-bold leading-snug break-words mb-1 "
+                    react_1.default.createElement("button", { type: "button", onClick: (e) => { e.stopPropagation(); onEdit(r); }, onPointerDown: (e) => e.stopPropagation(), "aria-label": "\u7DE8\u96C6", className: "ft-rr-btn ft-tap ft-tap-icon" },
+                        react_1.default.createElement(lucide_react_1.Pencil, { size: 16 })))),
+            r.type !== "memo" && recordTitle(r, N) && recordTitle(r, N) !== (N[r.type] || TYPE_LABELS[r.type]) && (react_1.default.createElement("p", { className: "ft-rr-title fs-subhead font-bold break-words "
                     + (allDone ? "text-neutral-400" : "text-neutral-900") }, recordTitle(r, N))),
+            /* 題名の下の1行：種類の名前（その色）・期限・日をまたぐ・くり返し。**切らずに折り返す** */
+            hasMeta && react_1.default.createElement("div", { className: "ft-rr-meta" },
+                kind && react_1.default.createElement("span", { className: "font-bold", style: { color: kind.col.deep } }, kind.name),
+                dueOf(r) ? react_1.default.createElement(DueBadge, { r: r, color: color, onToggle: onToggleItem && !selectMode ? () => onToggleItem(r, "__due") : null }) : null,
+                metaTime && react_1.default.createElement("span", { className: "tabular-nums text-neutral-700 font-bold" }, metaTime),
+                spansDays(r) && react_1.default.createElement("span", { className: "tabular-nums" }, Number(r.date.slice(5, 7)) + "/" + Number(r.date.slice(8, 10)) + "〜" + Number(r.endDate.slice(5, 7)) + "/" + Number(r.endDate.slice(8, 10))),
+                repeated && react_1.default.createElement(lucide_react_1.Repeat, { size: 12, className: "text-neutral-400 shrink-0" })),
             r.type === "memo" && r.ink && (r.title || "").trim() ? react_1.default.createElement("p", { className: "ft-inkttl" }, r.title.trim()) : null,
             r.type === "memo" && (r.text || "").trim() && (react_1.default.createElement(react_1.default.Fragment, null,
                 react_1.default.createElement(LongText, { text: r.text, open: expanded, long: memoLong, className: "block fs-body leading-relaxed text-neutral-800" }),
@@ -25491,9 +25751,10 @@ function DayTimeline({ date, records, onEdit, onToggleItem, selectMode, selected
                 const ua = a.updatedAt || a.createdAt || "";
                 const ub = b.updatedAt || b.createdAt || "";
                 return ub.localeCompare(ua);
-            }).sort((a, b) => dayGroup(a) - dayGroup(b));
+            });
         }
-        return all.sort(compareTimeline).sort((a, b) => dayGroup(a) - dayGroup(b));
+        /* 10.67.0〜 種類で分けない。固定 → 終日 → 時間（予定・リスト・メモを混ぜて時間の順）→ いつでも（時刻のないリスト → メモ） */
+        return all.sort(compareTimeline);
     }, [records, date, hidden, order, hideInk]);
     /* **絵文字を置かないこと。** 画面の調子がそこだけ変わって見える。
        「まだ〜ありません」の見せ方は、どの画面でも同じにすること
@@ -25506,18 +25767,34 @@ function DayTimeline({ date, records, onEdit, onToggleItem, selectMode, selected
         return (react_1.default.createElement("div", { className: (compact ? "ft-empty-s" : "py-14 text-center fs-body text-neutral-400") + " ft-noresult" },
             "この日の記録はまだありません"));
     }
-    const hasList = list.some((r) => dayGroup(r) === 1);
-    const firstMemo = list.findIndex((r) => dayGroup(r) === 2);
-    const planEl = hasPlanDay ? react_1.default.createElement(PlanDayCards, { key: "plan-day", date: date, withLabel: !hasList }) : null;
-    /* 時刻の入った記録は、しるしの列を縦線が貫いて串のように見える。
-       時刻のないものには線を引かない（つながっていないほうが正しい） */
+    /* 10.67.0〜 まとまりは「時間」で分ける（DAY_SEC）。予定・リスト・メモの種類では分けない。
+       計画のやること（PlanDayCards）は時刻のないやることなので、「いつでも」のリストのあと・メモの前 */
+    const recent = order === "recent";
+    const secOf = (r) => (recent ? (r.pinned ? 0 : 4) : daySec(r));
+    const firstMemo = list.findIndex((r) => secOf(r) === 3 && r.type === "memo");
+    const lastAny = list.findIndex((r) => secOf(r) > 3);
+    const planAt = firstMemo >= 0 ? firstMemo : (lastAny >= 0 ? lastAny : -1);
+    const planEl = hasPlanDay ? react_1.default.createElement(PlanDayCards, { key: "plan-day", date: date, withLabel: false }) : null;
+    const planHead = hasPlanDay && !list.some((r) => secOf(r) === 3) && !recent
+        ? react_1.default.createElement("div", { key: "g3", className: "ft-rrsec" }, DAY_SEC_LABEL[3]) : null;
+    /* 串（しるしの列の縦線）は、同じまとまりの中で、時刻のある記録どうしだけつなぐ */
+    const joins = (a, b) => !!a && !!b && timed(a) && timed(b) && secOf(a) === secOf(b) && secOf(a) === 2;
     return (react_1.default.createElement("div", { className: CARD_LIST + (single ? "" : " ft-spread") }, list.map((r, i) => {
-        const on = timed(r);
-        const g = dayGroup(r);
-        const head = (i === 0 || dayGroup(list[i - 1]) !== g)
-            ? react_1.default.createElement("div", { key: "g" + g, className: "ft-seclbl fs-label font-bold" }, DAY_GROUP_LABEL[g]) : null;
-        return (react_1.default.createElement(react_1.default.Fragment, { key: r.id + (r.__repeat ? "-rep" : "") }, i === firstMemo ? planEl : null, head, react_1.default.createElement(RecordRow, { key: r.id + (r.__repeat ? "-rep" : ""), r: r, repeated: r.__repeat, onLongSelect: onLongSelect, onEdit: onEdit, onToggleItem: onToggleItem, lineUp: on && i > 0 && timed(list[i - 1]) && dayGroup(list[i - 1]) === g, lineDown: on && i < list.length - 1 && timed(list[i + 1]) && dayGroup(list[i + 1]) === g, onPin: onPin, selectMode: selectMode, selected: !!selectedIds && selectedIds.has(r.id), onSelect: onSelect })));
-    }), firstMemo < 0 ? planEl : null));
+        const g = secOf(r);
+        const head = (DAY_SEC_LABEL[g] && (i === 0 || secOf(list[i - 1]) !== g))
+            ? react_1.default.createElement("div", { key: "g" + g, className: "ft-rrsec" }, DAY_SEC_LABEL[g]) : null;
+        return (react_1.default.createElement(react_1.default.Fragment, { key: r.id + (r.__repeat ? "-rep" : "") }, i === planAt ? react_1.default.createElement(react_1.default.Fragment, null, planHead, planEl) : null, head, react_1.default.createElement(RecordRow, { key: r.id + (r.__repeat ? "-rep" : ""), r: r, repeated: r.__repeat, timeCol: recent ? "all" : "sec", onLongSelect: onLongSelect, onEdit: onEdit, onToggleItem: onToggleItem, lineUp: joins(list[i - 1], r), lineDown: joins(r, list[i + 1]), onPin: onPin, selectMode: selectMode, selected: !!selectedIds && selectedIds.has(r.id), onSelect: onSelect })));
+    }), planAt < 0 ? react_1.default.createElement(react_1.default.Fragment, null, planHead, planEl) : null));
+}
+/* 日のまとまり（10.67.0〜）。0 固定 → 1 終日 → 2 時間 → 3 いつでも。**種類（予定・リスト・メモ）で分けないこと。**
+   時刻を入れた記録は、種類を問わず1本の時間の流れで読みたい（持ち主の指示）。
+   並びそのものは compareTimeline（groupRank）。ここは見出しを置く場所を決めるだけ */
+const DAY_SEC_LABEL = ["固定", "終日", "時間", "いつでも", ""];
+function daySec(r) {
+    if (r.pinned)
+        return 0;
+    const g = groupRank(r);
+    return g <= 1 ? 1 : g === 2 ? 2 : 3;
 }
 /* 日の並びのまとまり。予定 → やること（リスト）→ メモ */
 const DAY_GROUP_LABEL = ["\u4E88\u5B9A", "\u3084\u308B\u3053\u3068", "\u30E1\u30E2"];
@@ -25563,7 +25840,7 @@ function WeekView({ start, records, onOpenDay, onEdit, onToggleItem, onPin, sele
                     react_1.default.createElement("span", { className: "flex-1" }),
                     list.length > 0 && react_1.default.createElement("span", { className: "fs-micro text-neutral-400 tabular-nums" }, list.length)),
                 react_1.default.createElement("div", { className: "px-1.5 pb-1.5 space-y-[2px]", style: { minHeight: 26 } }, list.map((r) => {
-                    const c = (r.type === "schedule" && slotColor(r.color)) || colorOf(colorMap[r.type]);
+                    const c = (r.type === "schedule" && slotColor(r)) || colorOf(colorMap[r.type]);
                     const t = timeLabel(r);
                     return (react_1.default.createElement("span", { key: r.id + (r.__repeat ? "-rep" : ""), className: "flex items-center gap-1 rounded-[3px] px-1 py-[1px]", style: { background: c.soft } },
                         t && react_1.default.createElement("span", { className: "fs-micro font-bold tabular-nums shrink-0", style: { color: c.deep } }, t.slice(0, 5)),
@@ -27910,17 +28187,16 @@ function ColorsSheet({ draft, onCancel, onDone }) {
     const rows = [
             ...COLORED_TYPES.map((t) => ({ id: "t:" + t, group: "記録", label: N[t] || TYPE_LABELS[t], kind: "type", k: t,
                 get: () => d.typeColor[t] || DEFAULT_TYPE_COLOR[t], set: (v) => setD((x) => ({ ...x, typeColor: { ...x.typeColor, [t]: v } })) })),
-            ...SCHEDULE_SLOTS.map((slot, i) => ({ id: "s:" + slot, group: "スケジュール", label: `${i + 1}つめの色`, kind: "type", k: "schedule",
-                get: () => d.schedColor[slot], set: (v) => setD((x) => ({ ...x, schedColor: { ...x.schedColor, [slot]: v } })) })),
+            /* スケジュールの3つのわくは 10.67.0 でやめた（表示設定の「予定の種類」で色を決める） */
             ...ACCENTS.map((a) => ({ id: "a:" + a.key, group: "予定のしるし", label: a.label, kind: "mark", k: a.key, std: true,
             get: () => d.accent[a.key] || a.def, set: (v) => setD((x) => { const n = { ...x.accent }; if (v && v !== a.def)
                 n[a.key] = v;
             else
                 delete n[a.key]; return { ...x, accent: n }; }) })),
         ];
-    const reset = () => setD((x) => ({ ...x, typeColor: { ...DEFAULT_TYPE_COLOR }, schedColor: { ...DEFAULT_SCHEDULE_COLORS }, accent: {} }));
+    const reset = () => setD((x) => ({ ...x, typeColor: { ...DEFAULT_TYPE_COLOR }, accent: {} }));
     const isDefault = COLORED_TYPES.every((t) => (d.typeColor[t] || DEFAULT_TYPE_COLOR[t]) === DEFAULT_TYPE_COLOR[t])
-        && SCHEDULE_SLOTS.every((sl) => d.schedColor[sl] === DEFAULT_SCHEDULE_COLORS[sl]) && Object.keys(d.accent).length === 0;
+        && Object.keys(d.accent).length === 0;
     /* いま色をえらんでいる行（10.2.0〜）。**行ごとに色の丸を開け閉めさせないこと。**
        10.1.0 は押した行の下に丸が開く形で、紙が縦に長く、開くたびに下の行がずれた。
        いまは「行を押す → 上に留めた色の丸を押す」の2回で決まる。丸の並びは動かない */
@@ -28003,6 +28279,7 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
     const [draft, setDraft] = (0, react_1.useState)(prefs);
     const [askLeave, setAskLeave] = (0, react_1.useState)(false);
     const [colorSheet, setColorSheet] = (0, react_1.useState)(false); // 記録の色の紙（ColorsSheet）
+    const [kindsSheet, setKindsSheet] = (0, react_1.useState)(false); // 予定の種類の紙（KindsSheet、10.67.0〜）
     const dirty = JSON.stringify(draft) !== JSON.stringify(prefs);
     const N = useTypeNames();
     const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
@@ -28031,7 +28308,9 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
                 react_1.default.createElement(RowCard, { className: "mb-5" },
                     react_1.default.createElement(SheetRow, { label: "テーマカラー" },
                         react_1.default.createElement(ColorSelect, { value: draft.theme, title: "テーマカラー", theme: true, options: THEMES.map((th) => ({ key: th.key, label: th.label, mid: th.swatch, deep: th.vars[800], soft: th.vars[50] })), onChange: (v) => set({ theme: v }) })),
-                    react_1.default.createElement(ColorGroupRow, { label: "記録の色", sub: "記録・予定・楽しみ・期限", dots: [...COLORED_TYPES.map((t) => colorOf(draft.typeColor[t] || DEFAULT_TYPE_COLOR[t]).mid), ...SCHEDULE_SLOTS.map((sl) => colorOf((draft.schedColor || DEFAULT_SCHEDULE_COLORS)[sl]).mid), ...ACCENTS.map((a) => accentOf(draft, a.key).fg)], onOpen: () => setColorSheet(true), last: true })),
+                    react_1.default.createElement(ColorGroupRow, { label: "記録の色", sub: "記録・期限切れ", dots: [...COLORED_TYPES.map((t) => colorOf(draft.typeColor[t] || DEFAULT_TYPE_COLOR[t]).mid), ...ACCENTS.map((a) => accentOf(draft, a.key).fg)], onOpen: () => setColorSheet(true) }),
+                    /* 予定の種類（10.67.0〜）。名前・アイコン・色の組。紙の中で作る・直す・消す・並べ替える */
+                    react_1.default.createElement(ColorGroupRow, { label: "予定の種類", sub: schedKindsOf(draft).map((k) => k.name).join("・"), dots: schedKindsOf(draft).map((k) => colorOf(k.color).mid), onOpen: () => setKindsSheet(true), last: true })),
                 react_1.default.createElement("p", { className: "head-bar fs-label font-bold text-neutral-500 mb-2" }, "表示"),
                 react_1.default.createElement(RowCard, { className: "mb-5" },
                     react_1.default.createElement(SheetRow, { label: "文字の大きさ" },
@@ -28060,6 +28339,7 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
                     react_1.default.createElement(lucide_react_1.Check, { size: 19 }),
                     " \u4FDD\u5B58")),
             colorSheet && react_1.default.createElement(ColorsSheet, { draft: draft, onCancel: () => setColorSheet(false), onDone: (v) => { setColorSheet(false); set(v); } }),
+            kindsSheet && react_1.default.createElement(KindsSheet, { kinds: draft.schedKinds, onCancel: () => setKindsSheet(false), onDone: (v) => { setKindsSheet(false); set({ schedKinds: v }); } }),
             askLeave && (react_1.default.createElement(ConfirmDialog, { title: "\u4FDD\u5B58\u305B\u305A\u306B\u9589\u3058\u307E\u3059\u304B", body: "\u5909\u3048\u305F\u5185\u5BB9\u306F\u6B8B\u308A\u307E\u305B\u3093\u3002", confirmLabel: "\u9589\u3058\u308B", onCancel: () => setAskLeave(false), onConfirm: () => { setAskLeave(false); close(); } })),
             askMenu && (react_1.default.createElement(ConfirmDialog, { title: "保存せずにメニューを開きますか", body: "変えた内容は残りません。", confirmLabel: "開く", onCancel: () => setAskMenu(null), onConfirm: () => { const open = askMenu; setAskMenu(null); setDraft(prefs); open(); } })))));
 }
@@ -30004,6 +30284,80 @@ span.ft-ccol-t2 { background: transparent; color: var(--tx-4); }
   .ft-fab { right: 28px; }
   .ft-fab-side { right: 96px; }
 }
+
+/* ===== 10.67.0 記録の札：［左の列］［しるしの列］［札］ =====
+   --rr-l1 ＝ 題名1行の高さ。左の列の1行目・しるしのまん中・題名の1行目を、この高さでそろえる */
+.ft-rr { --rr-lead: 44px; --rr-rail: 30px; --rr-gap: 8px; --rr-l1: calc(var(--fs-subhead) * var(--ft-scale) * 1.42);
+  --rr-top: 13px; position: relative; display: grid; grid-template-columns: var(--rr-lead) var(--rr-rail) minmax(0, 1fr);
+  column-gap: var(--rr-gap); padding: 0 16px 10px; }
+.ft-rr.nolead { grid-template-columns: var(--rr-rail) minmax(0, 1fr); }
+@media (max-width: 359px) { .ft-rr { --rr-lead: 40px; --rr-rail: 26px; --rr-gap: 6px; } }
+.ft-rr-lead { display: flex; flex-direction: column; align-items: flex-end; padding-top: var(--rr-top); min-width: 0; }
+.ft-rr-l1 { font-weight: 700; color: var(--tx-1); white-space: nowrap; line-height: var(--rr-l1);
+  font-size: calc(var(--fs-body) * var(--ft-scale)); }
+.ft-rr-l1.mute { color: var(--tx-3); font-size: calc(var(--fs-label) * var(--ft-scale)); }
+.ft-rr-l2 { color: var(--tx-4); white-space: nowrap; line-height: 1.4; font-size: calc(var(--fs-label) * var(--ft-scale)); }
+.ft-rr-lead.date .ft-rr-l1 { font-size: calc(var(--fs-body-sm) * var(--ft-scale)); }
+.ft-rr-rail { position: relative; display: flex; justify-content: center; align-items: flex-start;
+  padding-top: calc(var(--rr-top) + var(--rr-l1) / 2 - 13px); }
+.ft-rr-rail > i { position: absolute; left: 50%; width: 2px; margin-left: -1px; background: #E3E7EB; }
+.ft-rr-rail > i.up { top: 0; height: calc(var(--rr-top) + var(--rr-l1) / 2); }
+.ft-rr-rail > i.dn { top: calc(var(--rr-top) + var(--rr-l1) / 2); bottom: -10px; }
+.ft-rr-rail > .ft-kbadge { box-shadow: 0 0 0 3px var(--rr-bg, #FFFFFF); }
+.ft-kbadge { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ft-rr-card { display: flow-root; min-width: 0; border-radius: 16px; background: #FFFFFF; border: 1px solid #E8E8E8;
+  padding: 12px 12px 12px 14px; transition: background-color .15s, border-color .15s, box-shadow .15s; }
+.ft-rr-card.on { background: var(--th-50); border-color: var(--th-800); box-shadow: inset 0 0 0 1px var(--th-800); }
+.ft-rr-btns { float: right; width: 68px; height: 32px; margin: calc((var(--rr-l1) - 32px) / 2 - 1px) -6px 2px 8px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.ft-rr-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 999px;
+  color: var(--tx-4); background: transparent; }
+@media (hover: hover) and (pointer: fine) { .ft-rr-btn:hover { background: #F3F3F5; color: var(--th-800); } }
+.ft-rr-chk { width: 24px; height: 24px; margin-right: 4px; border-radius: 999px; border: 2px solid #C4C4C4; background: #FFFFFF;
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.ft-rr-chk.on { background: var(--th-800); border-color: var(--th-800); }
+.ft-rr-chk.dis { border-style: dashed; border-color: #D4D4D4; }
+.ft-rr-title { line-height: var(--rr-l1); margin: 0 0 2px; overflow-wrap: anywhere; }
+.ft-rr-meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 2px; margin-bottom: 6px;
+  color: var(--tx-3); font-size: calc(var(--fs-label) * var(--ft-scale)); line-height: 1.5; overflow-wrap: anywhere; }
+.ft-rr-card > .ft-rr-meta:last-child { margin-bottom: 0; }
+/* 区切りの見出し（終日・時間・いつでも など）は、左はしから右はしまで */
+.ft-rrsec { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; color: var(--tx-3);
+  font-size: calc(var(--fs-label) * var(--ft-scale)); font-weight: 700; }
+.ft-rrsec::after { content: ""; flex: 1; height: 1px; background: #E5EAEE; }
+.ft-rrsec:first-child { padding-top: 4px; }
+/* 2段に流す横長（ft-spread）・カードの壁（ft-wall）では、外の余白を持たない */
+.ft-spread .ft-rr, .ft-wall .ft-rr { padding-left: 0; padding-right: 0; }
+@media (min-width: 820px) and (orientation: landscape) { .ft-wall .ft-rr { padding-bottom: 0; } }
+/* あと何日：高さの低い横向き（iPhone 横）では、1行の丸い札にして記録の見える量をふやす */
+@media (orientation: landscape) and (max-height: 500px) {
+  .ft-cdstrip { gap: 6px; }
+  .ft-cd { width: auto; max-width: 240px; flex-direction: row; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 14px 4px 12px; min-height: 36px; }
+  .ft-cdstrip .ft-cd.joy { padding-left: 36px; padding-right: 14px; }
+  .ft-cdstrip .ft-cd-stamp { left: 6px; right: auto; top: 50%; margin-top: -12px; }
+  .ft-cd-n { font-size: calc(var(--fs-subhead) * var(--ft-scale)); line-height: 1.2; }
+  .ft-cd-t { -webkit-line-clamp: 2; }
+}
+/* 予定の種類 */
+.ft-kpick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ft-kpick-i { min-height: 84px; border-radius: 14px; background: #F6F7F9; border: 2px solid transparent;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 4px; }
+.ft-kpick-n { text-align: center; overflow-wrap: anywhere; line-height: 1.3; }
+.ft-krow { display: flex; align-items: center; background: #FFFFFF; position: relative; }
+.ft-krow.drag { background: var(--th-50); box-shadow: 0 6px 16px rgba(0,0,0,.12); z-index: 2; }
+.ft-kgrip { width: 52px; min-height: 58px; flex: none; display: flex; align-items: center; justify-content: center;
+  color: var(--tx-4); touch-action: none; cursor: grab; }
+.ft-kicons { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.ft-kicon { height: 42px; border-radius: 12px; background: #F3F4F6; color: var(--tx-2); display: flex; align-items: center; justify-content: center; }
+.ft-kcolors { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; justify-items: center; }
+.ft-kcolor { width: 44px; height: 44px; border-radius: 999px; border: 2px solid transparent; display: flex; align-items: center; justify-content: center; }
+.ft-kcolor.on { border-color: var(--tx-1); }
+.ft-kcolor > span { width: 32px; height: 32px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: #FFFFFF; }
+/* あと何日：楽しみの札は右上に種類の丸 */
+.ft-cd { position: relative; }
+.ft-cd.joy { padding-right: 34px; }
+.ft-cd-stamp { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center; }
 `;
 /* ============================================================
    下のタブ
@@ -30074,11 +30428,12 @@ function NoteScreen({ records, onOpen, onNew }) {
    ============================================================ */
 function CountdownStrip({ records, upcoming, onEdit, onOpenPlan, plans }) {
     const planCol = useTypeColor(PLAN_TYPE);
+    const kindOf = useKindOf(); // 10.67.0〜 楽しみの札は、その予定の種類の色とアイコン
     const today = todayStr();
     const items = [];
     (records || []).forEach((r) => {
         if (r.joy && r.type === "schedule" && isDayRec(r) && r.date >= today)
-            items.push({ key: r.id, left: daysBetween(today, r.date), title: r.title || "（名前なし）", joy: true, onTap: () => onEdit(r) });
+            items.push({ key: r.id, left: daysBetween(today, r.date), title: r.title || "（名前なし）", joy: true, kind: kindOf(r), onTap: () => onEdit(r) });
     });
     /* 計画（2.34.0〜）。「いつまでに」があればその日、なければ付けた予定でいちばん近いもの。計画の色で */
     (plans || []).filter((pl) => !pl.doneAt).forEach((pl) => {
@@ -30099,7 +30454,9 @@ function CountdownStrip({ records, upcoming, onEdit, onOpenPlan, plans }) {
         return null;
     items.sort((a, b) => a.left - b.left);
     return (react_1.default.createElement("div", null,
-        react_1.default.createElement("div", { className: "ft-cdstrip" }, items.map((it) => (react_1.default.createElement("button", { key: it.key, type: "button", onClick: it.onTap, className: "ft-cd ft-tap", style: it.joy ? { background: "var(--ac-joy-bg)", color: "var(--ac-joy-fg)" } : { background: it.color.soft, color: it.color.deep } },
+        react_1.default.createElement("div", { className: "ft-cdstrip" }, items.map((it) => (react_1.default.createElement("button", { key: it.key, type: "button", onClick: it.onTap, className: "ft-cd ft-tap" + (it.joy ? " joy" : ""), style: it.joy ? { background: it.kind.col.line, color: it.kind.col.deep } : { background: it.color.soft, color: it.color.deep } },
+            /* 楽しみ（10.67.0〜）：右上に種類のアイコンの丸。計画の札（淡い地）と形で見分ける */
+            it.joy ? react_1.default.createElement("span", { className: "ft-cd-stamp", style: { background: it.kind.col.deep } }, react_1.default.createElement(KindIcon, { icon: it.kind.icon, size: 14, color: "#FFFFFF", strokeWidth: 2.2 })) : null,
             react_1.default.createElement("span", { className: "ft-cd-n tabular-nums" }, it.left === 0 ? "今日" : react_1.default.createElement(react_1.default.Fragment, null, it.left, react_1.default.createElement("small", null, "日"))),
             react_1.default.createElement("span", { className: "ft-cd-t" }, it.title)))))));
 }
@@ -31164,7 +31521,7 @@ function weekSpanLanes(records, days) {
 function useCalColor() {
     const colorMap = react_1.default.useContext(ColorContext) || DEFAULT_TYPE_COLOR;
     const slotColor = useSchedColor();
-    return (r) => (r.type === "schedule" && slotColor(r.color)) || colorOf(colorMap[r.type]);
+    return (r) => (r.type === "schedule" && slotColor(r)) || colorOf(colorMap[r.type]);
 }
 /* ============================================================
    週の一覧（3.0.0〜）。時間に関係なく「どの日に何があって、何日にわたるか」を一目で見る。
@@ -31190,7 +31547,7 @@ function WeekBoard({ start, records, selected, onSelect, fill }) {
     const max = fill ? 14 : 5;
     /* その日だけのもの（計画のゴール → 予定・リスト・メモ → 計画のやること）の札 */
     const chipsOf = (d) => {
-            const list = dayRecordsOf(records, d).filter((r) => !spansDays(r) && calShows(r, d)).sort(compareTimeline).sort((a, b) => dayGroup(a) - dayGroup(b));
+            const list = dayRecordsOf(records, d).filter((r) => !spansDays(r) && calShows(r, d)).sort(compareTimeline) /* 10.67.0〜 日の画面と同じ並び（種類で分けない） */;
             const tasks = planDayItems(planCtx.plans, d);
             const goals = planGoalsOn(planCtx.plans, d);
             const chips = [];
@@ -31237,7 +31594,7 @@ function WeekBoard({ start, records, selected, onSelect, fill }) {
                     ce("span", { className: "s tabular-nums" }, (x.openL ? fmtDateShort(x.r.date) : "") + "〜" + fmtDateShort(x.r.endDate) + "・" + nd + "日")));
             });
             planGoalsOn(planCtx.plans, d).forEach((pl) => { const c = planColorOf(pl, planCol); out.push(ce("span", { key: "g" + pl.id, className: "ft-wv-it", style: { color: c.deep } }, vic("plan", c.deep), ce("span", { className: "t b" }, (pl.name || "計画") + " の期日"))); });
-            const list = dayRecordsOf(records, d).filter((r) => !spansDays(r) && calShows(r, d)).sort(compareTimeline).sort((a, b) => dayGroup(a) - dayGroup(b));
+            const list = dayRecordsOf(records, d).filter((r) => !spansDays(r) && calShows(r, d)).sort(compareTimeline) /* 10.67.0〜 日の画面と同じ並び（種類で分けない） */;
             list.forEach((r) => {
                 const c = calColor(r);
                 const due = dueOf(r);
@@ -32644,11 +33001,14 @@ function PlanDayCards({ date, withLabel }) {
         return null;
     const ce = react_1.default.createElement;
     return ce(react_1.default.Fragment, null,
-        withLabel ? ce("div", { className: "ft-seclbl fs-label font-bold" }, DAY_GROUP_LABEL[1]) : null,
+        withLabel ? ce("div", { className: "ft-rrsec" }, DAY_SEC_LABEL[3]) : null,
         list.map(({ p, items, goal }) => {
             const c = planColorOf(p, planCol);
-            return ce("div", { key: "pd" + p.id, className: CARD_SLOT },
-                ce("div", { className: "flex-1 min-w-0 rounded-2xl bg-white card-soft ft-pday" },
+            /* 10.67.0〜 記録の札と同じ3列（左の列は空・しるしは計画の的） */
+            return ce("div", { key: "pd" + p.id, className: "ft-rr ft-slot" },
+                ce("div", { className: "ft-rr-lead" }),
+                ce("div", { className: "ft-rr-rail", "aria-hidden": "true" }, ce("span", { className: "ft-kbadge", style: { width: 26, height: 26, borderRadius: 8, background: mixHex(c.soft, c.line, 0.6), color: c.deep, position: "relative" } }, ce(lucide_react_1.Target, { size: 15 }))),
+                ce("div", { className: "min-w-0 rounded-2xl bg-white card-soft ft-pday" },
                     ce("button", { type: "button", onClick: () => ctx.open(p.id), className: "ft-pday-h ft-tap", style: { color: c.deep } },
                         ce(lucide_react_1.Target, { size: 14 }), ce("span", null, p.name || "（名前なし）"), goal ? ce("em", { style: { background: c.soft } }, "ゴールの日") : null, ce(lucide_react_1.ChevronRight, { size: 15, className: "opacity-60" })),
                     items.length ? ce("div", { className: "-ml-1.5" }, items.map((t) => t.ev ? ce("div", { key: t.id, className: "ft-pday-ev" }, ce(lucide_react_1.CalendarDays, { size: 16, style: { color: c.deep } }), ce("span", null, t.text)) : ce(CheckRow, { key: t.id, item: t, size: "l", onToggle: () => ctx.toggle(p.id, t.id) }))) : null));
@@ -32952,7 +33312,14 @@ function AppMain() {
             }
             catch (e) { /* noop */ }
             /* タグをフォルダへ移し終えた印（4.0.0〜）。次からは移さない */
-            const pfReady = needTagsMovedRef.current ? { ...pf, tagsMoved: true } : pf;
+            let pfReady = needTagsMovedRef.current ? { ...pf, tagsMoved: true } : pf;
+            /* 予定の種類を前の版の設定から作ったとき（10.67.0〜）：2つめ・3つめのわくを使っている予定が無ければ、
+               「色2」「色3」は作らない（はじめの3つだけにする）。作った一覧はここで一度だけ保存する */
+            if (pf.__kindsFromOld) {
+                const used = new Set(loadedRecords.filter((r) => r.type === "schedule" && !r.kind).map((r) => r.color));
+                const { __kindsFromOld, ...rest } = pfReady;
+                pfReady = { ...rest, schedKinds: (pf.schedKinds || []).filter((k) => !((k.id === "c2" || k.id === "c3") && !used.has(k.id))) };
+            }
             if (pfReady !== pf)
                 persistPrefs(pfReady);
             prefsRef.current = pfReady;
