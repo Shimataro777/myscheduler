@@ -17947,6 +17947,42 @@ if (typeof document !== "undefined") {
         YOMI.cache.clear();
     }, true);
 }
+/* ============================================================
+   キーボードの「↑ ↓」（前・次の項目へ）を出さない（10.84.0〜。持ち主の指摘）
+   iPhone / iPad は、ページにほかの入力欄があると、キーボードの左上に ↑ ↓ を出す。この帯が出ているあいだ、
+   日本語の変換候補が出なくなった（Safari のほかのサイト・メモでは出る）。項目の移りはタップでするので、↑ ↓ は要らない。
+   **↑ ↓ の行き先は「Tab で移れる欄」。** 入力欄・えらぶ欄すべてに tabindex="-1" を付けて、行き先を無くす
+   （押して入る・こちらから focus() するのは今までどおり）。指で使う端末（pointer: coarse）だけ。キーボードとマウスのパソコンでは Tab を残す。
+   tabindex をこちらで決めている欄（React が付けた値）には触れない。React が外したときは付け直す
+   ============================================================ */
+if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
+    let coarseNow = false;
+    try {
+        coarseNow = window.matchMedia("(pointer: coarse)").matches;
+    }
+    catch (e) { /* 付けない */ }
+    if (coarseNow) {
+        const NOTAB_SEL = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+        const markNoTab = (el) => { if (!el.hasAttribute("tabindex"))
+            el.setAttribute("tabindex", "-1"); };
+        const scanNoTab = (n) => { if (!n || n.nodeType !== 1)
+            return; if (n.matches(NOTAB_SEL))
+            markNoTab(n); n.querySelectorAll(NOTAB_SEL).forEach(markNoTab); };
+        const startNoTab = () => {
+            scanNoTab(document.body);
+            new MutationObserver((ms) => { ms.forEach((m) => { if (m.type === "attributes")
+                scanNoTab(m.target);
+            else
+                m.addedNodes.forEach(scanNoTab); }); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["tabindex", "contenteditable"] });
+            /* 念のため：入る直前にも見る（iOS は focus の時点で ↑ ↓ の行き先を数える） */
+            document.addEventListener("focusin", (e) => scanNoTab(e.target), true);
+        };
+        if (document.body)
+            startNoTab();
+        else
+            document.addEventListener("DOMContentLoaded", startNoTab);
+    }
+}
 /* 名前のよみ（並べるための字）。決めたよみ → 辞書で置きかえ → そのまま。かたかなはひらがなへ */
 function guessYomi(name) {
     const s = String(name || "");
@@ -32442,6 +32478,20 @@ const optColor = (c, id) => OPT_COLORS[Math.max(0, optIndex(c, id)) % OPT_COLORS
 /* 名前の列（いちばん左。行の t.text）。名前は変えられる（8.0.0〜、plan.nameLabel）。種類は「テキスト」のまま */
 const nameColOf = (p) => ({ ...COL_NAME, name: String((p && p.nameLabel) || "").trim() || "名前" });
 /* 並べ替えの向きの呼び名。列の種類に合わせる */
+/* 並び替えの紙の、行の右の札（10.84.0〜。1行に2つ並べるので短く） */
+function sortDirShort(c) {
+    if (c.type === "date")
+        return ["古い順", "新しい順"];
+    if (c.type === "text" || c.type === "url")
+        return ["あ→ん", "ん→あ"];
+    if (c.type === "check")
+        return ["未完了が先", "済みが先"];
+    if (c.type === "select")
+        return ["選択肢順", "逆順"];
+    if (c.type === "steps")
+        return ["少ない順", "多い順"];
+    return ["小さい順", "大きい順"];
+}
 function sortDirLabels(c) {
     if (c.type === "date")
         return ["古い順", "新しい順"];
@@ -32876,9 +32926,10 @@ function ColEditSheet({ col, isNew, isName, askDel, onCancel, onSave }) {
             ce("p", { className: "ft-psheet-k" }, "選択肢"),
             ce(OptEditor, { c, askDel, auto: isNew, onChange: (opts) => setC((x) => ({ ...x, opts })) })) : null);
 }
-function ColSettings({ order, setCols, onName, askDel, customW, onResetW, onCancel, onDone }) {
+function ColSettings({ order, setCols, onName, askDel, customW, onResetW, onCancel, onDone, initCol }) {
     const ce = react_1.default.createElement;
-    const [edit, setEdit] = (0, react_1.useState)(null); // { col, isNew }
+    /* initCol ＝ 表の見出しから開いたときの列（10.84.0〜）。その列を直す紙をはじめから重ねて開く。閉じると列の一覧 */
+    const [edit, setEdit] = (0, react_1.useState)(() => (initCol ? { col: initCol } : null)); // { col, isNew }
     const [picking, setPicking] = (0, react_1.useState)(false);
     const { dragId, setRow, handleProps, rowStyle } = useReorder(order, setCols);
     const sub = (c) => [c.id === "__name" ? "名前の列" : colTypeName(c.type), c.type === "select" ? `${optsOf(c).length}件` : "", (c.al || c.alH) ? `中身は${AL_NAMES[colAl(c, false)]}そろえ` : ""].filter(Boolean).join("・");
@@ -33071,6 +33122,8 @@ function CollTable({ plan, color, patch }) {
         setSort(c.id, sort.dir === "asc" ? "desc" : "asc");
     else
         setSort(null); };
+    /* 10.84.0〜 見出しを押したら、その列の設定（直す紙）を開く。並べるのは「並び替え」から（持ち主の指示） */
+    const openCol = (c) => { colOrig.current = { cols: storeCols(plan), nameLabel: plan.nameLabel, nameW: plan.nameW, sort: plan.sort || null }; setColOpen(c && c.id ? c.id : true); };
     const arrow = (c) => (sort && sort.col === c.id ? ce("span", { className: "ft-ctbl-ar", style: { color: color.deep } }, sort.dir === "asc" ? "▲" : "▼") : null);
     const lead = cols.find((c) => c.type === "check");
     const rest = cols.filter((c) => c !== lead);
@@ -33084,7 +33137,7 @@ function CollTable({ plan, color, patch }) {
             ce("div", { className: "ft-scope-seg ft-cview", role: "radiogroup", "aria-label": "見え方" }, [["table", TblI, "表"], ["gallery", GridI, "ギャラリー"]].map(([k, I, l]) => ce("button", { key: k, type: "button", role: "radio", "aria-checked": view === k, onClick: () => patch((p) => ({ ...p, view: k === "table" ? undefined : k })), className: "ft-tap" + (view === k ? " on" : "") }, ce(I, { size: 15 }), l))),
             ce("span", { className: "flex-1" }),
             ce("button", { type: "button", onClick: () => { sortOrig.current = { sort: plan.sort || null }; setSortOpen(true); }, className: "ft-plbl-add ft-tap", style: sort ? { background: color.soft, color: color.deep } : undefined }, ce(lucide_react_1.ArrowRightLeft, { size: 13, style: { transform: "rotate(90deg)" } }), sortCol ? `${sortCol.name} ${sort.dir === "asc" ? "▲" : "▼"}` : "並び替え"),
-            ce("button", { type: "button", onClick: () => { colOrig.current = { cols: storeCols(plan), nameLabel: plan.nameLabel, nameW: plan.nameW, sort: plan.sort || null }; setColOpen(true); }, className: "ft-plbl-add ft-tap" }, ce(lucide_react_1.SlidersHorizontal, { size: 13 }), "列")),
+            ce("button", { type: "button", onClick: () => openCol(null), className: "ft-plbl-add ft-tap" }, ce(lucide_react_1.SlidersHorizontal, { size: 13 }), "列")),
         ce("div", { className: "ft-ctools sub" },
             ce("span", { className: "ft-ctools-n tabular-nums" }, lead ? `${todo.length}件 ・ ${lead.name} ${nDone}` : `${todo.length}件`),
             ce("label", { className: "ft-cfind" }, ce(lucide_react_1.Search, { size: 14 }), ce("input", { value: fq, onChange: (e) => setFq(e.target.value), placeholder: "絞り込み", "aria-label": "絞り込み" }))));
@@ -33102,7 +33155,7 @@ function CollTable({ plan, color, patch }) {
         const nameAt = order.findIndex((c) => c.id === "__name");
         const topLead = lead && order.indexOf(lead) < nameAt ? lead : null;
         const restC = order.filter((c) => c.id !== "__name" && c !== topLead);
-        const PW = { image: 64, check: 56, star: 128, date: 104, number: 80, select: 108, steps: 176, url: 150, text: 156 };
+        const PW = { image: 64, check: 56, star: 144, date: 104, number: 80, select: 108, steps: 176, url: 150, text: 156 };
         /* 10.81.0〜 名前の列も止めずに、表ぜんたいを横にすべらせる。右はしに行のごみ箱（iPad の表と同じ） */
         const tpl = restC.map((c) => (PW[c.type] || 140) + "px").join(" ") + " 48px";
         const sticky = (t) => ce("div", { className: "ft-ptbl-s" },
@@ -33111,18 +33164,18 @@ function CollTable({ plan, color, patch }) {
         /* 10.82.0〜 すべらせる枠は画面の幅いっぱい。表の左はし・右はしが見えているときだけ、画面に対して 16px あく（中の ft-ptbl-pad の余白） */
         body = ce("div", { className: "ft-ptbl-wrap" }, ce("div", { className: "ft-ptbl" }, ce("div", { className: "ft-ptbl-pad" }, ce("div", { className: "ft-ptbl-in" },
             ce("div", { className: "ft-ptbl-r head" },
-                ce("div", { className: "ft-ptbl-s" }, ce("button", { type: "button", onClick: () => headTap(nameC), className: "ft-ctbl-h ft-tap al-l" }, ce("span", null, nameC.name), arrow(nameC))),
-                ce("div", { className: "ft-ptbl-g", style: { gridTemplateColumns: tpl } }, restC.map((c) => ce("button", { key: c.id, type: "button", onClick: () => headTap(c), className: "ft-ctbl-h ft-tap al-" + colAl(c, true) }, ce("span", null, c.name), arrow(c))), ce("span", { className: "ft-ctbl-h", "aria-hidden": "true" }))),
+                ce("div", { className: "ft-ptbl-s" }, ce("button", { type: "button", onClick: () => openCol(nameC), "aria-label": `「${nameC.name}」の列の設定`, className: "ft-ctbl-h ft-tap al-l" }, ce("span", null, nameC.name), arrow(nameC))),
+                ce("div", { className: "ft-ptbl-g", style: { gridTemplateColumns: tpl } }, restC.map((c) => ce("button", { key: c.id, type: "button", onClick: () => openCol(c), "aria-label": `「${c.name}」の列の設定`, className: "ft-ctbl-h ft-tap al-" + colAl(c, true) }, ce("span", null, c.name), arrow(c))), ce("span", { className: "ft-ctbl-h", "aria-hidden": "true" }))),
             rows.map((t) => ce("div", { key: t.id, className: "ft-ptbl-r" },
                 sticky(t),
-                ce("div", { className: "ft-ptbl-g", style: { gridTemplateColumns: tpl } }, restC.map((c) => ce("div", { key: c.id, className: "ft-ctbl-c al-" + colAl(c, false) + (c.type === "check" || c.type === "star" || c.type === "date" || c.type === "image" ? " c" : c.type === "select" ? " opt" : c.type === "steps" ? " st" : " in") + (c.type === "steps" ? " tap" : ""), onClick: c.type === "steps" ? () => setRowOpen(t.id) : undefined }, ce(CollCell, { t, c, color, onPatch: (d) => patchRow(t.id, d), bare: true }))), ce("div", { className: "ft-ctbl-c c del" }, delBtn(t)))))))));
+                ce("div", { className: "ft-ptbl-g", style: { gridTemplateColumns: tpl } }, restC.map((c) => ce("div", { key: c.id, className: "ft-ctbl-c al-" + colAl(c, false) + (c.type === "check" || c.type === "star" || c.type === "date" || c.type === "image" ? " c" : c.type === "select" ? " opt" : c.type === "steps" ? " st" : " in") + (c.type === "star" ? " star" : "") + (c.type === "steps" ? " tap" : ""), onClick: c.type === "steps" ? () => setRowOpen(t.id) : undefined }, ce(CollCell, { t, c, color, onPatch: (d) => patchRow(t.id, d), bare: true }))), ce("div", { className: "ft-ctbl-c c del" }, delBtn(t)))))))));
     }
     else if (roomy) {
         /* 列の幅（7.6.0〜）。**表はいつも画面の幅ちょうど。横へ送らない**（列が増えたら、中身を折り返す）。
            幅は比率（fr）。自分で決めた幅（c.w / plan.nameW、ぜんたいを 100 とした割合）があればそれ、無ければ中身から決めためやす。
            決めるのは、見出しのさかいめをつまんで左右へ（5% きざみ。細かくしすぎると、表ごとに幅がばらばらになる） */
         const fit = (c, lo, hi, per) => Math.round(Math.max(lo, Math.min(hi, Math.max(emLen(c.name) * 13, ...todo.map((t) => emLen(colGet(t, c)) * per)) + 26)));
-        const autoW = (c) => (c.type === "image" ? 72 : c.type === "check" ? 56 : c.type === "star" ? 128 : c.type === "date" ? 104 : c.type === "steps" ? Math.round(Math.max(150, Math.min(280, Math.max(emLen(c.name) * 13, ...todo.flatMap((t) => (colGet(t, c) || []).map((x) => emLen(x.text) * 14))) + 44))) : c.type === "select" ? Math.round(Math.max(96, Math.min(220, Math.max(emLen(c.name) * 13, ...todo.map((t) => emLen(optLabel(c, colGet(t, c))) * 13.5)) + 46))) : c.type === "number" ? fit(c, 72, 120, 9.5) : fit(c, 120, 300, 15.5));
+        const autoW = (c) => (c.type === "image" ? 72 : c.type === "check" ? 56 : c.type === "star" ? 148 : c.type === "date" ? 104 : c.type === "steps" ? Math.round(Math.max(150, Math.min(280, Math.max(emLen(c.name) * 13, ...todo.flatMap((t) => (colGet(t, c) || []).map((x) => emLen(x.text) * 14))) + 44))) : c.type === "select" ? Math.round(Math.max(96, Math.min(220, Math.max(emLen(c.name) * 13, ...todo.map((t) => emLen(optLabel(c, colGet(t, c))) * 13.5)) + 46))) : c.type === "number" ? fit(c, 72, 120, 9.5) : fit(c, 120, 300, 15.5));
         /* 10.0.0〜 表の列は、並び（colOrder）のとおり。チェックの列をいちばん左に決め打ちしない・名前の列も動かせる */
         const sized = order;
         const custom = Number(plan.nameW) > 0 || cols.some((c) => Number(c.w) > 0);
@@ -33130,7 +33183,7 @@ function CollTable({ plan, color, patch }) {
         const autoSum = autoAll.reduce((n, x) => n + x, 0) || 1;
         const pctOf = (c, i) => { const own = c.id === "__name" ? Number(plan.nameW) : Number(c.w); return custom && own > 0 ? own : (autoAll[i] / autoSum) * 100; };
         const pcts = colDrag ? colDrag.pcts : sized.map(pctOf);
-        const minPx = (c) => (c.type === "image" ? 56 : c.type === "star" ? 128 : c.type === "check" ? 44 : c.type === "date" ? 84 : 0);
+        const minPx = (c) => (c.type === "image" ? 56 : c.type === "star" ? 136 : c.type === "check" ? 44 : c.type === "date" ? 84 : 0);
         /* いちばん右は、ごみ箱だけの細い列（10.12.0〜。幅は決め打ち。さかいめの幅のやりとりには入れない） */
         const tpl = sized.map((c, i) => `minmax(${minPx(c)}px,${Math.max(1, pcts[i]).toFixed(2)}fr)`).join(" ") + " 44px";
         /* さかいめをつまむ。i ＝ 左の列（sized の番号）。左と右の2列のあいだで、幅をやりとりする */
@@ -33178,7 +33231,7 @@ function CollTable({ plan, color, patch }) {
                 window.addEventListener("pointercancel", up);
             } }, ce("i", null));
         const hd = (c, i) => ce("div", { key: c.id, className: "ft-ctbl-hw" + (colDrag && (colDrag.i === i || colDrag.i + 1 === i) ? " drag" : "") },
-            ce("button", { type: "button", onClick: () => headTap(c), className: "ft-ctbl-h ft-tap al-" + colAl(c, true) }, /* いちばん左のチェックの列は、見出しに名前を出さない（9.2.0〜） */
+            ce("button", { type: "button", onClick: () => openCol(c), "aria-label": `「${c.name}」の列の設定`, className: "ft-ctbl-h ft-tap al-" + colAl(c, true) }, /* いちばん左のチェックの列は、見出しに名前を出さない（9.2.0〜） */
                 ce("span", null, c.name), arrow(c)),
             i < sized.length - 1 ? grip(i) : null);
         body = ce("div", { className: "ft-ctbl-wrap" }, ce("div", { className: "ft-ctbl", style: { gridTemplateColumns: tpl } },
@@ -33188,7 +33241,7 @@ function CollTable({ plan, color, patch }) {
                 sized.map((c) => c.id === "__name"
                     /* 行を開く ＞ は、名前のマスの右はし */
                     ? ce("div", { key: c.id, className: "ft-ctbl-c name al-" + colAl(c, false) }, nameCell(t), moreBtn(t))
-                    : ce("div", { key: c.id, className: "ft-ctbl-c al-" + colAl(c, false) + (c.type === "check" || c.type === "star" || c.type === "date" || c.type === "image" ? " c" : c.type === "select" ? " opt" : c.type === "steps" ? " st" : " in") + (c.type === "steps" ? " tap" : ""), onClick: c.type === "steps" ? () => setRowOpen(t.id) : undefined }, ce(CollCell, { t, c, color, onPatch: (d) => patchRow(t.id, d), bare: true }))),
+                    : ce("div", { key: c.id, className: "ft-ctbl-c al-" + colAl(c, false) + (c.type === "check" || c.type === "star" || c.type === "date" || c.type === "image" ? " c" : c.type === "select" ? " opt" : c.type === "steps" ? " st" : " in") + (c.type === "star" ? " star" : "") + (c.type === "steps" ? " tap" : ""), onClick: c.type === "steps" ? () => setRowOpen(t.id) : undefined }, ce(CollCell, { t, c, color, onPatch: (d) => patchRow(t.id, d), bare: true }))),
                 ce("div", { className: "ft-ctbl-c c del" }, delBtn(t))))));
     }
     else if (false) {
@@ -33250,7 +33303,7 @@ function CollTable({ plan, color, patch }) {
              キャンセル（✕・紙の外も同じ）は、この紙を開いたときの列へ戻す（colOrig）
            ・「幅を初期に戻す」は、列の一覧の見出しの右（変えた幅があるときだけ）
            ・いちばん左のチェックの列と、名前の列は「固定」（場所が決まっている。並べ替えのつまみを出さない） */
-        colOpen ? ce(ColSettings, { order, setCols, askDel, customW,
+        colOpen ? ce(ColSettings, { order, setCols, askDel, customW, initCol: typeof colOpen === "string" ? order.find((c) => c.id === colOpen) || null : null,
             onName: (v) => patch((p) => ({ ...p, nameLabel: v === "名前" ? undefined : v })),
             onResetW: () => askDel("列の幅を初期に戻しますか", () => patch((p) => ({ ...p, nameW: undefined, cols: storeCols(p).map(({ w, ...c }) => c) })), "見出しのさかいめで変えた幅を、中身に合わせた幅に戻します。", "初期に戻す"),
             onCancel: () => { const o = colOrig.current; colOrig.current = null; setColOpen(false); if (o)
@@ -33262,17 +33315,23 @@ function CollTable({ plan, color, patch }) {
             onCancel: () => { const o = sortOrig.current; sortOrig.current = null; setSortOpen(false); if (o)
                 patch((p) => ({ ...p, sort: o.sort })); },
             onConfirm: () => { sortOrig.current = null; setSortOpen(false); } },
-            ce("div", { className: "ft-shead first" }, ce("p", { className: "ft-psheet-k" }, "並べる列"),
+            /* 10.84.0〜 1行＝1列。行を押す＝その列のいつもの順、右の2つの札＝順番をじかに。足した順（初期）はいちばん上 */
+            ce("div", { className: "ft-shead first" }, ce("p", { className: "ft-psheet-k" }, "並べる列と順番"),
                 sort ? ce("button", { type: "button", onClick: () => setSort(null), className: "ft-sreset2 ft-tap" }, ce(lucide_react_1.RotateCcw, { size: 14 }), "初期に戻す") : null),
-            ce("div", { className: "ft-sopts", role: "radiogroup", "aria-label": "並べる列" },
-                [{ id: "", name: "足した順", sub: "初期" }, nameC, ...cols.filter((c) => c.type !== "image")].map((c) => { const on = c.id ? !!sort && sort.col === c.id : !sort; return ce("button", { key: c.id || "__add", type: "button", role: "radio", "aria-checked": on, onClick: () => (c.id ? (on ? null : setSort(c.id, sortDefaultDir(c))) : setSort(null)), className: "ft-sopt ft-tap" + (on ? " on" : "") },
-                    ce("span", { className: "ft-sopt-r", style: on ? { borderColor: color.deep } : undefined }, on ? ce("i", { style: { background: color.deep } }) : null),
-                    ce("span", { className: "ft-sopt-ic", "aria-hidden": true }, c.id ? colTypeIcon(c.type) : ce(lucide_react_1.Clock, { size: 15 })),
-                    ce("span", { className: "ft-sopt-t" }, c.name),
-                    c.sub ? ce("small", null, c.sub) : null); })),
-            sortCol ? ce(react_1.default.Fragment, null,
-                ce("p", { className: "ft-psheet-k" }, "順番"),
-                ce("div", { className: "ft-sdir", role: "group", "aria-label": "順番" }, ["asc", "desc"].map((d, k) => ce("button", { key: d, type: "button", "aria-pressed": sort.dir === d, onClick: () => setSort(sortCol.id, d), className: "ft-tap" + (sort.dir === d ? " on" : ""), style: sort.dir === d ? { color: color.deep } : undefined }, sortDirLabels(sortCol)[k])))) : null) : null,
+            ce("div", { className: "ft-sopts" },
+                ce("button", { type: "button", "aria-pressed": !sort, onClick: () => setSort(null), className: "ft-sopt ft-tap" + (!sort ? " on" : "") },
+                    ce("span", { className: "ft-sopt-r", style: !sort ? { borderColor: color.deep } : undefined }, !sort ? ce("i", { style: { background: color.deep } }) : null),
+                    ce("span", { className: "ft-sopt-ic", "aria-hidden": true }, ce(lucide_react_1.Clock, { size: 15 })),
+                    ce("span", { className: "ft-sopt-t" }, "足した順"),
+                    ce("small", null, "初期")),
+                [nameC, ...cols.filter((c) => c.type !== "image")].map((c) => { const on = !!sort && sort.col === c.id; const L = sortDirShort(c); return ce("div", { key: c.id, className: "ft-sopt ft-sopt2" + (on ? " on" : "") },
+                    ce("button", { type: "button", "aria-pressed": on, onClick: () => { if (!on)
+                            setSort(c.id, sortDefaultDir(c)); }, className: "ft-sopt-main ft-tap" },
+                        ce("span", { className: "ft-sopt-r", style: on ? { borderColor: color.deep } : undefined }, on ? ce("i", { style: { background: color.deep } }) : null),
+                        ce("span", { className: "ft-sopt-ic", "aria-hidden": true }, colTypeIcon(c.type)),
+                        ce("span", { className: "ft-sopt-t" }, c.name)),
+                    ce("span", { className: "ft-sopt-dirs", role: "group", "aria-label": `「${c.name}」の順番` }, ["asc", "desc"].map((d, k) => { const sel = on && sort.dir === d; return ce("button", { key: d, type: "button", "aria-pressed": sel, onClick: () => setSort(c.id, d), className: "ft-tap" + (sel ? " on" : ""), style: sel ? { background: color.deep, color: "#fff" } : undefined }, L[k]); }))); })),
+            ce("p", { className: "ft-shint" }, "列の名前を押すと、その列で並べます。右の札で順番を変えられます。")) : null,
         /* 選択肢を編集（9.3.0〜）：マスのえらぶ欄の「選択肢を編集…」・選択肢がまだ無いマスから開く。中身は列の設定と同じ OptEditor。
            下の帯は［キャンセル］［完了］（キャンセルで開いたときの選択肢へ戻す） */
         optCol ? ce(SheetDialog, { title: `「${optCol.name}」の選択肢`, confirmLabel: "完了",

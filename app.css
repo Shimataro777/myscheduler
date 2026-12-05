@@ -2103,3 +2103,16 @@ body{overflow-x:clip}
 .ft-gfields{margin-top:8px;padding-top:6px}
 /* 行の紙：前後の行の帯を、紙の見出しへ食いこませない（-4px → 0） */
 .ft-crow-nav{margin:0 0 var(--sp-3)}
+
+/* ===== 10.84.0 コレクション：星の列のゆとり・並び替えの紙 ===== */
+/* 星の列（表）。星 5つ＝22px×5、マスの左右に 12px（10.83.0 までは 24px×5 が左右 2px で、枠いっぱいだった） */
+.ft-ctbl-c.c.star{padding-left:12px;padding-right:12px}
+.ft-ctbl-c .ft-stars.s button{width:22px}
+.ft-ctbl-c .ft-stars.s svg{width:15px;height:15px}
+/* 並び替え：1行＝列の名前（押すとその列で並べる）＋右に順番の札2つ */
+.ft-sopt2{padding:0 10px 0 0;gap:6px}
+.ft-sopt-main{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 0 0 14px;text-align:left}
+.ft-sopt-dirs{flex:none;display:flex;gap:4px}
+.ft-sopt-dirs button{min-height:34px;padding:0 10px;border-radius:999px;background:#F1F4F6;color:var(--tx-3);font-size:calc(var(--fs-label) * var(--ft-scale));font-weight:700;white-space:nowrap}
+.ft-sopt2.on .ft-sopt-dirs button:not(.on){background:#fff;box-shadow:inset 0 0 0 1px #DCE3E8}
+.ft-shint{margin:8px 2px 0;font-size:calc(var(--fs-caption) * var(--ft-scale));color:var(--tx-4);line-height:1.5}
