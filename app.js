@@ -17630,7 +17630,7 @@ function changedIds(prev, next) {
 /* 表示設定のうち、「中身の書きかえ」に数えないもの。
    並び順は一覧の上のボタンで気軽に切り替えるので、そのたびに書き出しを促さない。
    lastBackup は書き出したときに入れる印そのもの */
-const PREF_NOT_CONTENT = { sortOrder: 1, folderSortOrder: 1, recordOrder: 1, lastBackup: 1 };
+const PREF_NOT_CONTENT = { sortOrder: 1, folderSortOrder: 1, recordOrder: 1, recordOrders: 1, lastBackup: 1 };
 function prefsContentKey(p) {
     const o = {};
     for (const k of Object.keys(p || {}).sort())
@@ -18191,6 +18191,7 @@ async function loadPrefs() {
             ...((raw && p && !(Array.isArray(p.schedKinds) && p.schedKinds.length) && p.schedColor) ? { __kindsFromOld: true } : {}),
             /* 「新しい順」は廃止した。**むかしの値が残っていたら、時間順に読み替える。** */
             recordOrder: (p && p.recordOrder === "recent") ? "recent" : "old",
+            recordOrders: cleanRecOrders(p && p.recordOrders),
             /* フォルダと計画の並び順を分けた（2.13.0〜）。
                **folderSortOrder が無い古い設定は、それまで共用していた sortOrder を引き継ぐこと。**
                引き継がないと、更新のとたんフォルダの並びだけ「名前順」に戻って見える */
@@ -26389,6 +26390,31 @@ const SORT_NAME_OPTIONS = [{ value: "name", label: "名前順" }, { value: "upda
 /* フォルダだけの並び順（2.13.0〜）。件数＝中に集まる記録の数（folderRecords）。多い順に出す */
 const FOLDER_SORT_OPTIONS = [...SORT_NAME_OPTIONS, { value: "count", label: "件数順" }];
 const SORT_RECORD_OPTIONS = [{ value: "old", label: "時間順" }, { value: "recent", label: "更新順" }];
+/* 記録の並び順を、画面ごとに持つ（10.91.0〜。持ち主の指示）。prefs.recordOrders = { today, find, day, plan, folder }。
+   決めていない画面は、前の版の共用の recordOrder を引き継ぐ（更新のとたん並びが変わって見えないように）。
+   各画面の並び順の釦（OrderToggle）は、その画面のぶんだけを変える。表示設定の「並び順 → 記録」の紙でもまとめて変えられる */
+const REC_ORDER_SCREENS = [
+    { key: "today", label: "Today" },
+    { key: "day", label: "日の記録", sub: "週・月から開く日" },
+    { key: "find", label: "探す" },
+    { key: "folder", label: "フォルダの中" },
+    { key: "plan", label: "計画・コレクションの中" },
+];
+function recOrderOf(prefs, key) {
+    const m = prefs && prefs.recordOrders;
+    const v = m && m[key];
+    return v === "recent" || v === "old" ? v : ((prefs && prefs.recordOrder) === "recent" ? "recent" : "old");
+}
+function setRecOrder(p, key, v) {
+    return { ...p, recordOrders: { ...((p && p.recordOrders) || {}), [key]: v === "recent" ? "recent" : "old" } };
+}
+function cleanRecOrders(m) {
+    const out = {};
+    if (m && typeof m === "object")
+        REC_ORDER_SCREENS.forEach((s) => { if (m[s.key] === "recent" || m[s.key] === "old")
+            out[s.key] = m[s.key]; });
+    return out;
+}
 const SPANS = [{ key: "day", label: "日" }, { key: "week", label: "週" }, { key: "month", label: "月" }];
 /* Today の上に出す、期日が近いイベントの札。
    ひとつの計画ぶんを1枚にまとめる。**同じ計画名を何度も出さないこと。**
@@ -26636,10 +26662,10 @@ function TodayScreen({ records, onEdit, onToggleItem, onOpenDay, plans, onOpenPl
     const textBtn = (text, onClick) => ce("button", { type: "button", onClick: onClick, className: "h-9 px-2 rounded-lg fs-body font-bold text-th-900 ft-tap" }, text);
     const dayTools = sel.on
         ? ce(react_1.default.Fragment, null, ce("button", { type: "button", onClick: () => sel.setAll(visList), className: "h-11 px-0 rounded-lg fs-body font-bold text-th-900 ft-tap" }, sel.allOf(visList) ? "選択解除" : "すべて選択"), ce("span", { className: "flex-1" }), ce(OrderToggle, { value: order, onChange: onOrder }), textBtn("完了", sel.stop))
-        : ce(react_1.default.Fragment, null, filterBtn, ce("span", { className: "flex-1" }), ce(OrderToggle, { value: order, onChange: onOrder }), sel.can && textBtn("選択", sel.start));
+        : ce(react_1.default.Fragment, null, filterBtn, ce("span", { className: "flex-1" }), ce(OrderToggle, { value: order, onChange: onOrder }) /* Today は選ぶモードにしない（10.91.0〜。持ち主の指示）。「選択」の釦も長押しも無し */);
     const dayMain = ce(react_1.default.Fragment, null,
         ce(NeedBackupBanner, { onOpen: onOpenBackup, dim: sel.on }),
-        ce(DayTimeline, { single: true, hideInk: W && inkOn, date: date, records: records, onEdit: onEdit, onToggleItem: onToggleItem, hidden: hidden, order: order, selectMode: sel.on, selectedIds: sel.ids, onSelect: sel.toggle, onPin: onPin, onLongSelect: sel.can ? (r) => sel.startWith(r) : null }));
+        ce(DayTimeline, { single: true, hideInk: W && inkOn, date: date, records: records, onEdit: onEdit, onToggleItem: onToggleItem, hidden: hidden, order: order, selectMode: sel.on, selectedIds: sel.ids, onSelect: sel.toggle, onPin: onPin, onLongSelect: null /* 10.91.0〜 Today は長押しで選ぶモードにしない */ }));
     const weekMain = weekMode === "time"
         ? ce(WeekTime, { start: weekStart, records: records, selected: selDay, onSelect: setWeekSel, onEdit: onEdit, fill: W })
         : ce(WeekBoard, { start: weekStart, records: records, selected: selDay, onSelect: setWeekSel, fill: W });
@@ -26903,10 +26929,10 @@ function DayScreen({ date, records, onClose, onEdit, onToggleItem, onPin, onDele
             react_1.default.createElement(OverlayHeader, { title: fmtDateFull(date), onBack: close }),
             react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-5 py-4 ft-col ft-pb-safe" },
                 dayList.length > 0 && (react_1.default.createElement("div", { className: "flex items-center gap-2 mb-1" },
-                    react_1.default.createElement(SelectButton, { sel: sel }),
+                    /* 日の記録も Today と同じ扱いで、選ぶモードにしない（10.91.1〜。持ち主の指示） */ null,
                     react_1.default.createElement("span", { className: "flex-1" }),
                     react_1.default.createElement(OrderToggle, { value: order, onChange: onOrder }))),
-                react_1.default.createElement(DayTimeline, { date: date, records: records, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin, order: order, selectMode: sel.on, selectedIds: sel.ids, onSelect: sel.toggle, onLongSelect: sel.can ? (r) => sel.startWith(r) : null })),
+                react_1.default.createElement(DayTimeline, { date: date, records: records, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin, order: order, selectMode: sel.on, selectedIds: sel.ids, onSelect: sel.toggle, onLongSelect: null })),
             react_1.default.createElement(SelectBar, { sel: sel, list: dayList }))));
 }
 /* ============================================================
@@ -26969,6 +26995,10 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
        打っている途中の字で結果が入れ替わり、目が落ち着かない。
        「検索」を押したときの条件だけで探す */
     const [applied, setApplied] = (0, react_1.useState)(null);
+    /* 開始日を選んだら、終了日にも同じ日を入れる（10.91.0〜。持ち主の指示）。終了日はあとから変えられる。
+       終了日がもう入っていて、開始日より後なら、そのまま残す（選び直した終了日を消さない） */
+    const setFromAuto = (v) => { setFrom(v); if (v && (!to || to < v))
+        setTo(v); };
     const draft = { q, types, tags, from, to };
     const hasDraft = !!q.trim() || types.length > 0 || tags.length > 0 || !!from || !!to;
     const hasCriteria = !!applied;
@@ -27046,7 +27076,7 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
                             folderNames.map((f) => ce("button", { key: f.id, type: "button", onClick: () => setTags(tags.filter((x) => x !== f.id)), className: "ft-wfind-chip ft-tap" }, ce(lucide_react_1.Folder, { size: 13 }), f.name || "（名前なし）", ce(lucide_react_1.X, { size: 13 }))),
                             ce("button", { type: "button", onClick: () => setTagOpen(true), className: "ft-wfind-add ft-tap" }, ce(lucide_react_1.Plus, { size: 14 }), folderNames.length ? "追加" : "フォルダを選ぶ"))),
                         sec("期間", ce("div", { className: "flex items-center gap-1.5" },
-                            ce(DateInput, { value: from, onChange: (e) => setFrom(e.target.value), placeholder: "開始日", allowEmpty: true, className: "flex-1 min-w-0 ft-h-pill" }),
+                            ce(DateInput, { value: from, onChange: (e) => setFromAuto(e.target.value), placeholder: "開始日", allowEmpty: true, className: "flex-1 min-w-0 ft-h-pill" }),
                             ce("span", { className: "fs-body-sm text-neutral-400 shrink-0" }, "〜"),
                             ce(DateInput, { value: to, onChange: (e) => setTo(e.target.value), placeholder: "終了日", allowEmpty: true, className: "flex-1 min-w-0 ft-h-pill" })))),
                     ce("div", { className: "ft-wfind-go" },
@@ -27080,7 +27110,7 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
                **keepMounted を外さないこと。** 以前の hidden と同じく、閉じても打った条件・欄の状態を残す */
             react_1.default.createElement(Collapse, { open: open, keepMounted: true },
             react_1.default.createElement("div", { className: "rounded-2xl bg-white border border-neutral-200 p-2.5 space-y-2.5 mb-4" },
-                react_1.default.createElement(FilterFields, { q: q, onQ: setQ, onEnter: search, types: types, onToggleType: toggleType, folders: tags, onOpenFolders: () => setTagOpen(true), from: from, to: to, onFrom: setFrom, onTo: setTo }),
+                react_1.default.createElement(FilterFields, { q: q, onQ: setQ, onEnter: search, types: types, onToggleType: toggleType, folders: tags, onOpenFolders: () => setTagOpen(true), from: from, to: to, onFrom: setFromAuto, onTo: setTo }),
                 react_1.default.createElement("div", { className: "flex gap-2" },
                     hasDraft && (react_1.default.createElement("button", { type: "button", onClick: clear, className: BTN_SECONDARY + " btn-h-lg px-4 fs-body shrink-0" }, "\u9078\u629E\u89E3\u9664")),
                     react_1.default.createElement("button", { type: "button", onClick: search, disabled: !hasDraft, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" },
@@ -27551,26 +27581,56 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
     const press = usePressMenu(setMenu);
     const ce = react_1.default.createElement;
     const [q, setQ] = (0, react_1.useState)("");
-    const [doneOpen, setDoneOpen] = (0, react_1.useState)(false);
+    /* 進行中 ⇄ 達成済み のタブ（10.91.0〜。持ち主の指示）。見た目・動きはフォルダの画面（フォルダ ⇄ コレクション）と同じ。
+       達成済み（doneAt あり）は「達成済み」のタブへ。前の、下にたたんだ「達成済み」の箱はやめた。見ているタブは端末に覚える */
+    const [tab, setTabS] = (0, react_1.useState)(() => (uiGet("plantab") === "done" ? "done" : "live"));
+    const setTab = (k) => { setTabS(k); uiSet("plantab", k); };
     const shown = (0, react_1.useMemo)(() => matchPlan(plans.filter((p) => planKindOf(p) === "goal"), q), [plans, q]);
     const pinFirst = (a, b) => (!!a.pinned === !!b.pinned ? 0 : (a.pinned ? -1 : 1));
     const live = (0, react_1.useMemo)(() => sortItems(shown.filter((p) => !p.doneAt), sort).sort(pinFirst), [shown, sort]);
     const done = (0, react_1.useMemo)(() => sortItems(shown.filter((p) => !!p.doneAt), sort).sort(pinFirst), [shown, sort]);
+    const allGoals = (0, react_1.useMemo)(() => plans.filter((p) => planKindOf(p) === "goal"), [plans]);
+    const nLive = allGoals.filter((p) => !p.doneAt).length, nDone = allGoals.length - nLive;
     useTabReturn(resetSig, { viewKey: q, atDefault: !q, toDefault: () => setQ("") });
+    /* 左右のスワイプで、進行中 ⇄ 達成済み。フォルダの画面と同じ決まり（左へはらう＝達成済み、右へ＝進行中） */
+    const swRef = (0, react_1.useRef)(null);
+    const [swDir, setSwDir] = (0, react_1.useState)("");
+    const swipeProps = {
+        onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag]")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
+        onTouchMove: (e) => { if (e.touches.length > 1)
+            swRef.current = null; },
+        onTouchEnd: (e) => {
+            const st = swRef.current;
+            swRef.current = null;
+            if (!st)
+                return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - st.x, dy = t.clientY - st.y;
+            if (Date.now() - st.at > 450 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5)
+                return;
+            const to = dx < 0 ? "done" : "live";
+            if (to === tab)
+                return;
+            setSwDir(dx < 0 ? "l" : "r");
+            setQ("");
+            setTab(to);
+        },
+    };
     const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => onOpenPlan(p), onPin: onPinPlan, onMore: () => setMenu({ plan: p }), pressProps: press({ plan: p }), hitQ: q.trim() ? q : "" });
-    return (ce("div", { className: "pad-fab" },
+    const list = tab === "done" ? done : live;
+    return (ce("div", { className: "pad-fab", ...swipeProps },
         ce(TopChrome, null,
             ce(ScreenHeader, { title: "計画" }),
-            ce(ListSearchBar, { value: q, onChange: setQ, placeholder: "計画を検索", right: ce(SortToggle, { value: sort, onChange: onSort }) })),
-        ce("div", { className: "px-4 pt-1 ft-col ft-glist ft-seq" },
-            q.trim() ? null : ce("button", { key: "__add", type: "button", onClick: onAdd, className: "ft-grow-add ft-tap ft-tap-card" }, ce(lucide_react_1.Plus, { size: 18 }), "新しい計画"),
-            (q.trim() ? [...live, ...done] : live).map(card),
-            q.trim() && !live.length && !done.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "見つかりません")) : null),
-        !q.trim() && done.length > 0 ? ce("div", { className: "px-4 ft-col ft-pdonebox" },
-            ce("button", { type: "button", onClick: () => setDoneOpen((v) => !v), "aria-expanded": doneOpen, className: "ft-pdonebtn ft-tap" },
-                ce("span", null, "達成済み"), ce("small", { className: "tabular-nums" }, done.length), ce("i", null),
-                ce("span", { className: "flex ft-chev " + (doneOpen ? "rotate-180" : "") }, ce(lucide_react_1.ChevronDown, { size: 18 }))),
-            ce(Collapse, { open: doneOpen }, ce("div", { className: "pt-2 ft-glist" }, done.map(card)))) : null,
+            ce(ListSearchBar, { value: q, onChange: setQ, placeholder: tab === "done" ? "達成済みの計画を検索" : "計画を検索", right: ce(SortToggle, { value: sort, onChange: onSort }) }),
+            ce("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, ce(PillTabs, { tabs: [
+                    { key: "live", label: ce(react_1.default.Fragment, null, ce(lucide_react_1.Target, { size: 16 }), "進行中"), count: nLive },
+                    { key: "done", label: ce(react_1.default.Fragment, null, ce(lucide_react_1.Check, { size: 16 }), "達成済み"), count: nDone },
+                ], value: tab, onChange: (k) => { setQ(""); setSwDir(""); setTab(k); }, className: "ft-ctl-tabs" }))),
+        ce("div", { key: tab, className: "px-4 pt-1 ft-col ft-glist ft-seq" + (swDir ? " ft-sw-" + swDir : "") },
+            tab === "live" && !q.trim() ? ce("button", { key: "__add", type: "button", onClick: onAdd, className: "ft-grow-add ft-tap ft-tap-card" }, ce(lucide_react_1.Plus, { size: 18 }), "新しい計画") : null,
+            list.map(card),
+            q.trim() && !list.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "見つかりません")) : null,
+            !q.trim() && tab === "done" && !list.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "達成済みの計画はまだありません")) : null),
         ce(PlanMenus, { menu, setMenu, edit, setEdit, del, setDel, onChangePlan, onDeletePlan })));
 }
 /* 長押しで出す小窓（計画・コレクションの札で共通）。**くり返しの中でフックを呼ばないこと。** 素の handler を返す */
@@ -28474,6 +28534,27 @@ function ColorSample({ kind, k, fg, bg, soft }) {
     }
 }
 /* 記録の色の紙（10.2.0〜 1枚にまとめた）。記録・スケジュール・予定のしるし。draft は表示設定の下書き */
+/* 表示設定の「並び順 → 記録」の行の小さな字。全部同じなら「すべて 時間順」、ちがえば「更新順：探す・フォルダの中」 */
+function recOrderSummary(prefs) {
+    const rec = REC_ORDER_SCREENS.filter((s) => recOrderOf(prefs, s.key) === "recent");
+    if (!rec.length)
+        return "すべて 時間順";
+    if (rec.length === REC_ORDER_SCREENS.length)
+        return "すべて 更新順";
+    return "更新順：" + rec.map((s) => s.label).join("・");
+}
+/* 画面ごとの記録の並び順をえらぶ紙（10.91.0〜）。1行＝1画面、右で 時間／更新 */
+function RecOrderSheet({ draft, onCancel, onDone }) {
+    const ce = react_1.default.createElement;
+    const [d, setD] = (0, react_1.useState)(() => { const o = {}; REC_ORDER_SCREENS.forEach((s) => { o[s.key] = recOrderOf(draft, s.key); }); return o; });
+    return ce(SheetDialog, { title: "記録の並び順", confirmLabel: "決定", onCancel, onConfirm: () => onDone(d) },
+        ce("div", { className: "rounded-2xl bg-white border border-neutral-200 overflow-hidden" }, REC_ORDER_SCREENS.map((s, i) => ce("div", { key: s.key, className: "flex items-center gap-2 px-4 py-2 min-h-[58px] " + (i === REC_ORDER_SCREENS.length - 1 ? "" : "border-b border-neutral-200") },
+            ce("span", { className: "flex-1 min-w-0" },
+                ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, s.label),
+                s.sub ? ce("span", { className: "block fs-caption text-neutral-500 truncate" }, s.sub) : null),
+            ce(PillTabs, { sm: true, className: "ft-pill-s2 shrink-0", tabs: SORT_RECORD_OPTIONS.map((o) => ({ key: o.value, label: o.label.replace("順", "") })), value: d[s.key], onChange: (v) => setD((x) => ({ ...x, [s.key]: v })) })))),
+        ce("p", { className: "fs-caption text-neutral-500 mt-2 px-1" }, "それぞれの画面の並び順の釦で変えても、ここに反映されます。"));
+}
 function ColorsSheet({ draft, onCancel, onDone }) {
     const ce = react_1.default.createElement;
     const N = useTypeNames();
@@ -28580,6 +28661,7 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
     const [askLeave, setAskLeave] = (0, react_1.useState)(false);
     const [colorSheet, setColorSheet] = (0, react_1.useState)(false); // 記録の色の紙（ColorsSheet）
     const [kindsSheet, setKindsSheet] = (0, react_1.useState)(false); // 予定の種類の紙（KindsSheet、10.67.0〜）
+    const [orderSheet, setOrderSheet] = (0, react_1.useState)(false); // 記録の並び順（画面ごと）の紙（RecOrderSheet、10.91.0〜）
     const dirty = JSON.stringify(draft) !== JSON.stringify(prefs);
     const N = useTypeNames();
     const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
@@ -28627,8 +28709,9 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
                    以前は sortOrder ひとつを共用していた（DEFAULT_PREFS の該当コメントを参照） */
                 react_1.default.createElement("p", { className: "head-bar fs-label font-bold text-neutral-500 mb-2" }, "\u4E26\u3073\u9806"),
                 react_1.default.createElement(RowCard, { className: "mb-5" },
-                    react_1.default.createElement(SheetRow, { label: "記録" },
-                        react_1.default.createElement(PillTabs, { sm: true, className: "ft-pill-s2 shrink-0", tabs: SORT_RECORD_OPTIONS.map((o) => ({ key: o.value, label: o.label.replace("順", "") })), value: draft.recordOrder || "old", onChange: (v) => set({ recordOrder: v }) })),
+                    /* 記録は画面ごと（10.91.0〜）。色と同じく1行にまとめ、押すと紙（RecOrderSheet）で画面ごとにえらぶ。
+                       **画面の数だけ行をここに並べないこと。** 表示設定が縦に長くなる */
+                    react_1.default.createElement(ColorGroupRow, { label: "記録", sub: recOrderSummary(draft), dots: [], onOpen: () => setOrderSheet(true) }),
                     react_1.default.createElement(SheetRow, { label: "\u8A08\u753B" },
                         react_1.default.createElement(PillTabs, { sm: true, className: "ft-pill-s2 shrink-0", tabs: SORT_NAME_OPTIONS.map((o) => ({ key: o.value, label: o.label.replace("順", "") })), value: draft.sortOrder || "name", onChange: (v) => set({ sortOrder: v }) })),
                     react_1.default.createElement(SheetRow, { label: "\u30D5\u30A9\u30EB\u30C0", last: true },
@@ -28639,6 +28722,8 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
                     react_1.default.createElement(lucide_react_1.Check, { size: 19 }),
                     " \u4FDD\u5B58")),
             colorSheet && react_1.default.createElement(ColorsSheet, { draft: draft, onCancel: () => setColorSheet(false), onDone: (v) => { setColorSheet(false); set(v); } }),
+            orderSheet && react_1.default.createElement(RecOrderSheet, { draft: draft, onCancel: () => setOrderSheet(false), onDone: (v) => { setOrderSheet(false); /* 何も変えずに決定したときは、下書きを変えない（「保存」が押せるようにならない） */ if (REC_ORDER_SCREENS.some((x) => v[x.key] !== recOrderOf(draft, x.key)))
+                    set({ recordOrders: v }); } }),
             kindsSheet && react_1.default.createElement(KindsSheet, { kinds: draft.schedKinds, onCancel: () => setKindsSheet(false), onDone: (v) => { setKindsSheet(false); set({ schedKinds: v }); } }),
             askLeave && (react_1.default.createElement(ConfirmDialog, { title: "\u4FDD\u5B58\u305B\u305A\u306B\u9589\u3058\u307E\u3059\u304B", body: "\u5909\u3048\u305F\u5185\u5BB9\u306F\u6B8B\u308A\u307E\u305B\u3093\u3002", confirmLabel: "\u9589\u3058\u308B", onCancel: () => setAskLeave(false), onConfirm: () => { setAskLeave(false); close(); } })),
             askMenu && (react_1.default.createElement(ConfirmDialog, { title: "保存せずにメニューを開きますか", body: "変えた内容は残りません。", confirmLabel: "開く", onCancel: () => setAskMenu(null), onConfirm: () => { const open = askMenu; setAskMenu(null); setDraft(prefs); open(); } })))));
@@ -28741,7 +28826,7 @@ async function buildBackup(data, withPhotos) {
    **新しく保存する物（キー）を増やしたら、buildSyncSnapshot と applySyncSnapshot（AppMain）の両方に足すこと。**
    足し忘れると、その物だけ端末ごとにバラバラのままになる
    ============================================================ */
-const SYNC_PREF_LOCAL = ["lastBackup", "sortOrder", "folderSortOrder", "recordOrder"];
+const SYNC_PREF_LOCAL = ["lastBackup", "sortOrder", "folderSortOrder", "recordOrder", "recordOrders"];
 const syncBridge = { getState: null, apply: null, onBackedUp: null };
 function buildSyncSnapshot(s) {
     const prefs = { ...(s.prefs || {}) };
@@ -34650,7 +34735,7 @@ function AppMain() {
         const nextPrefs = obj.prefs && typeof obj.prefs === "object"
             ? { ...DEFAULT_PREFS, ...obj.prefs, typeColor: { ...DEFAULT_TYPE_COLOR, ...(obj.prefs.typeColor || {}) }, typeName: obj.prefs.typeName || {}, lastBackup: new Date().toISOString(),
                 /* 「新しい順」は廃止した。**むかしの値が残っていたら、時間順に読み替える。** */
-                recordOrder: obj.prefs.recordOrder === "recent" ? "recent" : "old" }
+                recordOrder: obj.prefs.recordOrder === "recent" ? "recent" : "old", recordOrders: cleanRecOrders(obj.prefs.recordOrders) }
             : { ...prefs, lastBackup: new Date().toISOString() };
         /* 古いバックアップ（folderSortOrder が無い）も、その時点の共用の並び順を引き継ぐ */
         if (obj.prefs && typeof obj.prefs === "object" && typeof obj.prefs.folderSortOrder !== "string")
@@ -35075,8 +35160,8 @@ function AppMain() {
                                 !loaded ? (react_1.default.createElement(LoadingBlock, { label: "\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u3059" })) : (react_1.default.createElement("div", { key: tab, className: "ft-page" },
                                     react_1.default.createElement("div", { className: "ft-col" },
                                         tab === "today" && (react_1.default.createElement(react_1.default.Fragment, null,
-                                            react_1.default.createElement(TodayScreen, { records: records, plans: plans, onOpenBackup: () => setBackupOpen(true), order: prefs.recordOrder, onOrder: (v) => savePrefs((p) => ({ ...p, recordOrder: v })), onEdit: openEdit, onToggleItem: toggleItem, onOpenDay: (d) => setDayOpen(d), onOpenPlan: (p) => setPlanOpen(p.id), onAddScoped: addScoped, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, onViewDate: setViewDate, onSwapScoped: swapScoped, onSaveRecord: saveRecord, onNewInk: () => askInk({ ...emptyRecord("memo", viewDate || todayStr()) }), resetSig: todayReset }))),
-                                        tab === "find" && (react_1.default.createElement(FindScreen, { records: records, order: prefs.recordOrder, onOrder: (v) => savePrefs((p) => ({ ...p, recordOrder: v })), onEdit: openEdit, onToggleItem: toggleItem, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, resetSig: tabReset.find || 0 })),
+                                            react_1.default.createElement(TodayScreen, { records: records, plans: plans, onOpenBackup: () => setBackupOpen(true), order: recOrderOf(prefs, "today"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "today", v)), onEdit: openEdit, onToggleItem: toggleItem, onOpenDay: (d) => setDayOpen(d), onOpenPlan: (p) => setPlanOpen(p.id), onAddScoped: addScoped, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, onViewDate: setViewDate, onSwapScoped: swapScoped, onSaveRecord: saveRecord, onNewInk: () => askInk({ ...emptyRecord("memo", viewDate || todayStr()) }), resetSig: todayReset }))),
+                                        tab === "find" && (react_1.default.createElement(FindScreen, { records: records, order: recOrderOf(prefs, "find"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "find", v)), onEdit: openEdit, onToggleItem: toggleItem, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, resetSig: tabReset.find || 0 })),
                                         tab === "note" && react_1.default.createElement(NoteScreen, { records: records, onOpen: (r) => setNoteOpen(r.id), onNew: () => askInk({ ...emptyRecord("memo", todayStr()) }) }),
                                         tab === "plan" && (react_1.default.createElement(PlanScreen, { plans: plans, records: records, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, sort: prefs.sortOrder, onSort: (v) => savePrefs((p) => ({ ...p, sortOrder: v })), onAdd: onFab, resetSig: tabReset.plan || 0 })),
                                         tab === "folder" && (react_1.default.createElement(FolderScreen, { folders: folders, records: records, plans: plans, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, kind: folderKind, onKind: setFolderKind, onAdd: onFab, sort: prefs.folderSortOrder, onSort: (v) => savePrefs((p) => ({ ...p, folderSortOrder: v })), onPin: togglePinFolder, onOpen: (f) => setFolderOpen(f.id), onChange: changeFolder, onDelete: deleteFolder, resetSig: tabReset.folder || 0 }))))),
@@ -35149,8 +35234,8 @@ function AppMain() {
                                         draftIdRef.current = rest.id;
                                         storageSet(DRAFT_KEY, JSON.stringify({ ...rest, __existed: existed }));
                                     } })),
-                                dayOpen && (react_1.default.createElement(DayScreen, { date: dayOpen, records: records, order: prefs.recordOrder, onOrder: (v) => savePrefs((p) => ({ ...p, recordOrder: v })), onClose: () => setDayOpen(null), onEdit: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
-                                planObj && (react_1.default.createElement(PlanDashboard, { plan: planObj, records: records, plans: plans, onMoveStep: moveStep, order: prefs.recordOrder, onOrder: (v) => savePrefs((p) => ({ ...p, recordOrder: v })), onClose: () => setPlanOpen(null), onChange: changePlan, onDelete: deletePlan, onSaveRecord: saveRecord, onAddRecord: (pl, type) => {
+                                dayOpen && (react_1.default.createElement(DayScreen, { date: dayOpen, records: records, order: recOrderOf(prefs, "day"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "day", v)), onClose: () => setDayOpen(null), onEdit: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
+                                planObj && (react_1.default.createElement(PlanDashboard, { plan: planObj, records: records, plans: plans, onMoveStep: moveStep, order: recOrderOf(prefs, "plan"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "plan", v)), onClose: () => setPlanOpen(null), onChange: changePlan, onDelete: deletePlan, onSaveRecord: saveRecord, onAddRecord: (pl, type) => {
                                         /* 計画のリストは、日付を決めずに作る（Today を埋めない。やる日は「今日やる」で） */
                                         if (type) {
                                             setEditing({ ...emptyRecord(type, todayStr()), planId: pl.id });
@@ -35159,7 +35244,7 @@ function AppMain() {
                                         setInPlan(pl.id);
                                         setTypePick(true);
                                     }, onEditRecord: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
-                                folderObj && (react_1.default.createElement(FolderDetail, { folder: folderObj, records: records, order: prefs.recordOrder, onOrder: (v) => savePrefs((p) => ({ ...p, recordOrder: v })), onClose: () => setFolderOpen(null), onChange: changeFolder, onDelete: deleteFolder, onAddRecord: (f, onPut) => { setInFolder(f.id); setPutInFolder(onPut ? () => onPut : null); setTypePick(true); }, onEditRecord: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
+                                folderObj && (react_1.default.createElement(FolderDetail, { folder: folderObj, records: records, order: recOrderOf(prefs, "folder"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "folder", v)), onClose: () => setFolderOpen(null), onChange: changeFolder, onDelete: deleteFolder, onAddRecord: (f, onPut) => { setInFolder(f.id); setPutInFolder(onPut ? () => onPut : null); setTypePick(true); }, onEditRecord: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
                                 settingsOpen && react_1.default.createElement(SettingsScreen, { prefs: prefs, onSave: savePrefs, onClose: () => setSettingsOpen(false), zIndex: menuLift["settings"] }),
                                 tagScreenOpen && (react_1.default.createElement(TagManageScreen, { tags: knownTags, records: records, onMove: moveTag, onReorder: setTagMaster, onAdd: addTagToMaster, onRename: renameTag, onDelete: deleteTag, onClose: () => setTagScreenOpen(false), zIndex: menuLift["tags"] })),
                                 backupOpen && (react_1.default.createElement(BackupScreen, { data: { records, plans, kinds, folders, tags: tagMaster, prefs }, zIndex: menuLift["backup"], onClose: () => setBackupOpen(false), onRestore: restore, needBackup: needBackup, backupAt: backupAt, unsavedCount: unsavedCount, onBackedUp: () => {
