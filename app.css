@@ -1372,14 +1372,14 @@ button.ft-wb-bar{pointer-events:auto}
 .ft-ctbl-ar{font-size:var(--fs-micro)}
 .ft-ctbl-c{display:flex;align-items:center;min-height:48px;min-width:0;padding:6px 10px;border-bottom:1px solid #EEF1F3}
 .ft-ctbl-c.c{justify-content:center;padding:6px 2px}
-.ft-ctbl-c.dim .ft-ccell-in{color:var(--tx-5)}
+/* 10.79.0〜 チェックを入れても字を薄くしない・札を灰色にしない（読みにくくなる。持ち主の指示）。済んだことは印だけで分かる */
 .ft-ctbl > .ft-ctbl-c:nth-last-child(-n+1){border-bottom:0}
 .ft-crow-more{flex:none;display:grid;place-items:center;width:36px;height:40px;color:var(--tx-5)}
 /* 縦長：1行＝1枚の札 */
 .ft-ccards{display:flex;flex-direction:column;gap:8px}
 .ft-ccard2{background:#fff;border:1px solid #E6EAEE;border-radius:14px;padding:4px 4px 4px 12px}
-.ft-ccard2.dim{background:#F8FAFB}
-.ft-ccard2.dim .ft-ccell-in.name{color:var(--tx-5)}
+
+
 .ft-ccard2-top{display:flex;align-items:flex-start;gap:10px}
 .ft-ccard2-top > .ft-pcheck{margin-top:9px}
 .ft-ccard2-name{flex:1;min-width:0;padding:9px 0 8px}
@@ -1943,10 +1943,7 @@ button.ft-ccell-date{border:0}
 .ft-copts .ft-mlist-row{min-height:42px}
 .ft-copts .ft-copts-dot{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid;margin:0 3px}
 .ft-copts .ft-mlist-row.add .ft-mlist-in{font-size:16px}
-/* まだ選択肢が無いとき：足す欄を色の枠で目立たせる（説明の字は置かない） */
-.ft-copts.empty{background:#fff;border:1.5px dashed var(--th-300,#9FCBE3)}
-.ft-copts.empty .ft-mlist-plus{color:var(--th-800,#3E7EA6)}
-.ft-copts.empty .ft-mlist-in::placeholder{color:var(--th-800,#3E7EA6);opacity:.75}
+/* 10.79.0〜 選択肢がまだ無いときも、色の枠で目立たせない（派手すぎた）。ほかの「〜を追加」の欄と同じ灰色の＋と字 */
 /* 9.3.0：マスから開く「選択肢を編集」の紙では、左の字下げをしない */
 .ft-sheet-body > .ft-copts.ft-mlist{margin:0}
 
@@ -2010,3 +2007,82 @@ body{overflow-x:clip}
 @media (min-width: 820px) and (orientation: landscape) and (max-height: 520px){
   :root{--split-side: minmax(240px, 30%)}
 }
+
+/* ===== 10.79.0 コレクション：列の設定・そろえ・幅 ===== */
+/* 列の設定の行：押すと直す紙。ごみ箱とつまみは、いつも同時に出す（記録のリストを書く画面と同じ） */
+.ft-colrow{flex:1;min-width:0;display:flex;align-items:center;gap:6px;min-height:56px;padding:6px 0;text-align:left}
+.ft-colrow-n{flex:1;min-width:0;display:flex;flex-direction:column}
+.ft-colrow-n b{font-weight:400;color:var(--tx-1);font-size:calc(var(--fs-subhead) * var(--ft-scale));line-height:1.35;overflow-wrap:anywhere}
+.ft-colrow-n small{font-size:calc(var(--fs-caption) * var(--ft-scale));color:var(--tx-4);line-height:1.4}
+.ft-colpick{width:100%;text-align:left}
+.ft-colpick b{flex:1;font-weight:400;font-size:calc(var(--fs-subhead) * var(--ft-scale));color:var(--tx-1)}
+.ft-ccol-ic2.big{width:52px;height:52px;border-radius:14px;margin-right:0}
+.ft-alseg button{display:inline-flex;align-items:center;gap:4px;min-width:0;padding:0 10px}
+/* そろえ（見出し／中身を別々に） */
+.ft-ctbl-h.al-l{justify-content:flex-start;text-align:left}
+.ft-ctbl-h.al-c{justify-content:center;text-align:center}
+.ft-ctbl-h.al-r{justify-content:flex-end;text-align:right}
+.ft-ctbl-c.al-l{justify-content:flex-start}
+.ft-ctbl-c.al-c{justify-content:center}
+.ft-ctbl-c.al-r{justify-content:flex-end}
+.ft-ctbl-c.al-l .ft-ccell-in{text-align:left}
+.ft-ctbl-c.al-c .ft-ccell-in{text-align:center}
+.ft-ctbl-c.al-r .ft-ccell-in{text-align:right}
+/* 列の幅：さかいめの持ち手をいつも見せ、つかめる幅を広く（28px）。1% きざみでなめらかに */
+.ft-ctbl-grip{right:-14px;width:28px;align-items:center}
+.ft-ctbl-grip i{width:4px;height:18px;border-radius:2px;background:#C9D2DA}
+.ft-ctbl-grip:hover i{background:var(--th-700,#14A0E3)}
+.ft-ctbl-hw.drag .ft-ctbl-grip i{height:100%;width:3px;background:var(--th-800,#3E7EA6)}
+/* コレクションの名前（その場で直す）。ふだんは見出しの字のまま。押すと薄い地 */
+.ft-phero-edit{width:100%;border:0;outline:0;background:transparent;resize:none;padding:2px 6px;margin:0 -6px;border-radius:10px;font-family:inherit}
+.ft-phero-edit:focus{background:#F3F6F8}
+
+/* ===== 10.80.0 コレクション：表｜ギャラリー ===== */
+.ft-ctools2{margin:2px 0 8px}
+.ft-ctools2 .ft-ctools{margin:0}
+.ft-ctools.sub{min-height:40px}
+.ft-ctools.sub .ft-cfind{max-width:none;margin-left:auto}
+.ft-cview button{display:inline-flex;align-items:center;gap:5px;min-width:0;padding:0 12px}
+/* ギャラリー（G3） */
+.ft-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (min-width:700px){.ft-gallery{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px}}
+.ft-galcard{display:flex;flex-direction:column;min-width:0;border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #E8E8E8;text-align:left;cursor:pointer}
+.ft-gcover{position:relative;display:block;width:100%;aspect-ratio:4/3;background:#F3F6F9;overflow:hidden}
+.ft-gcover.empty{display:flex;align-items:center;justify-content:center;border:0}
+.ft-gcover-ic{display:grid;place-items:center;opacity:.75}
+.ft-gcover-add{position:absolute;right:8px;bottom:8px;display:inline-flex;align-items:center;gap:3px;height:26px;padding:0 9px;border-radius:999px;background:rgba(255,255,255,.92);box-shadow:0 0 0 1px #E3E8EC;color:var(--tx-3);font-size:calc(var(--fs-caption) * var(--ft-scale));font-weight:700}
+.ft-gbody{padding:9px 10px 8px}
+.ft-gname{display:flex;align-items:flex-start;gap:7px}
+.ft-gname > span{flex:none;margin-top:-1px}
+.ft-gname .ft-pcheck{width:22px;height:22px}
+.ft-gname b{flex:1;min-width:0;font-size:calc(var(--fs-body-sm) * var(--ft-scale));line-height:1.4;color:var(--tx-1);overflow-wrap:anywhere}
+.ft-gfields{margin-top:7px;padding-top:5px;border-top:1px solid #F0F2F4}
+.ft-gf{display:flex;align-items:center;gap:6px;min-height:24px}
+.ft-gf small{flex:none;width:4.2em;font-size:calc(10.5px * var(--ft-scale));color:var(--tx-5);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ft-gf > span{min-width:0;flex:1;font-size:calc(12px * var(--ft-scale));color:var(--tx-1);display:flex;align-items:center}
+.ft-gnone{color:#C4C9CF}
+.ft-gpill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:calc(11px * var(--ft-scale));font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ft-gstars{display:inline-flex;gap:1px;font-size:11px;font-style:normal}
+.ft-gstars i{font-style:normal}
+.ft-gtext{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
+.ft-gthumb{display:block;width:28px;height:28px;border-radius:6px;overflow:hidden}
+/* 表（iPhone 縦 ＝ T1）。左はしは本文の線（16px）、右は画面のふちまで出して、次の列を見切れさせる */
+.ft-ptbl-wrap{position:relative;margin-right:-16px}
+.ft-ptbl-wrap::after{content:"";position:absolute;top:1px;right:0;bottom:1px;width:22px;pointer-events:none;background:linear-gradient(to right,rgba(255,255,255,0),#fff)}
+.ft-ptbl{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;border:1px solid #E3E9EE;border-right:0;border-radius:12px 0 0 12px;scrollbar-width:none}
+.ft-ptbl::-webkit-scrollbar{display:none}
+.ft-ptbl-r{display:flex;width:max-content;min-width:100%;border-bottom:1px solid #EEF1F3}
+.ft-ptbl-r:last-child{border-bottom:0}
+.ft-ptbl-r.head{background:#F6F8FA;border-bottom-color:#E3E9EE}
+.ft-ptbl-s{position:sticky;left:0;z-index:2;flex:none;width:168px;display:flex;align-items:center;gap:6px;padding:6px 4px 6px 10px;background:#fff;border-right:1px solid #E3E9EE;transition:box-shadow .15s}
+.ft-ptbl-r.head .ft-ptbl-s{background:#F6F8FA;padding:0}
+.ft-ptbl-r.head .ft-ptbl-s .ft-ctbl-h{flex:1;border:0;background:transparent}
+.ft-ptbl.scrolled .ft-ptbl-s{box-shadow:4px 0 8px -4px rgba(20,30,40,.18)}
+.ft-ptbl-name{flex:1;min-width:0}
+.ft-ptbl-name .ft-ccell-in{font-weight:700}
+.ft-ptbl-s .ft-crow-more{flex:none;width:26px;margin-right:-2px}
+.ft-ptbl-g{display:grid;flex:none}
+.ft-ptbl-g > .ft-ctbl-h{border:0;border-right:1px solid #E3E9EE;background:transparent;min-height:40px}
+.ft-ptbl-g > .ft-ctbl-c{border-bottom:0;border-right:1px solid #EEF1F3;min-height:52px}
+.ft-ptbl-g > :last-child{border-right:0}
+.ft-ptbl-g{padding-right:24px}
