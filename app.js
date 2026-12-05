@@ -33102,7 +33102,7 @@ function CollTable({ plan, color, patch }) {
         const nameAt = order.findIndex((c) => c.id === "__name");
         const topLead = lead && order.indexOf(lead) < nameAt ? lead : null;
         const restC = order.filter((c) => c.id !== "__name" && c !== topLead);
-        const PW = { image: 64, check: 56, star: 116, date: 88, number: 80, select: 108, steps: 176, url: 150, text: 156 };
+        const PW = { image: 64, check: 56, star: 128, date: 104, number: 80, select: 108, steps: 176, url: 150, text: 156 };
         /* 10.81.0〜 名前の列も止めずに、表ぜんたいを横にすべらせる。右はしに行のごみ箱（iPad の表と同じ） */
         const tpl = restC.map((c) => (PW[c.type] || 140) + "px").join(" ") + " 48px";
         const sticky = (t) => ce("div", { className: "ft-ptbl-s" },
@@ -33130,7 +33130,7 @@ function CollTable({ plan, color, patch }) {
         const autoSum = autoAll.reduce((n, x) => n + x, 0) || 1;
         const pctOf = (c, i) => { const own = c.id === "__name" ? Number(plan.nameW) : Number(c.w); return custom && own > 0 ? own : (autoAll[i] / autoSum) * 100; };
         const pcts = colDrag ? colDrag.pcts : sized.map(pctOf);
-        const minPx = (c) => (c.type === "image" ? 56 : c.type === "star" ? 112 : c.type === "check" ? 44 : c.type === "date" ? 84 : 0);
+        const minPx = (c) => (c.type === "image" ? 56 : c.type === "star" ? 128 : c.type === "check" ? 44 : c.type === "date" ? 84 : 0);
         /* いちばん右は、ごみ箱だけの細い列（10.12.0〜。幅は決め打ち。さかいめの幅のやりとりには入れない） */
         const tpl = sized.map((c, i) => `minmax(${minPx(c)}px,${Math.max(1, pcts[i]).toFixed(2)}fr)`).join(" ") + " 44px";
         /* さかいめをつまむ。i ＝ 左の列（sized の番号）。左と右の2列のあいだで、幅をやりとりする */

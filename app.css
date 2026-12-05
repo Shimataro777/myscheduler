@@ -2087,3 +2087,19 @@ body{overflow-x:clip}
 .ft-ptbl-g > .ft-ctbl-h{border:0;border-right:1px solid #E3E9EE;background:transparent;min-height:40px}
 .ft-ptbl-g > .ft-ctbl-c{border-bottom:0;border-right:1px solid #EEF1F3;min-height:52px}
 .ft-ptbl-g > :last-child{border-right:0}
+
+/* ===== 10.83.0 コレクションの中：まとまりのあいだをあける（計画の画面にそろえる） =====
+   10.82.0 までは「メモ → 書く欄 → 表｜ギャラリー・並び替え・列 → 件数・絞り込み → 表」が 10 / 8 / 0 / 8px で詰まっていた
+   （計画の画面は ゴール → リストの道具 が 22px、道具 → 札 が 10px）。
+   **入れるところ（メモ・書く欄）と、見るところ（道具＋表）のあいだは --sp-5 より詰めないこと** */
+.ft-cmemo{margin-bottom:var(--sp-4)}                 /* メモ → 書く欄 16px */
+.ft-coll .ft-cadd{margin-bottom:0}
+.ft-ctools2{display:flex;flex-direction:column;gap:var(--sp-2);margin:var(--sp-5) 0 var(--sp-2_5)} /* 書く欄 → 道具 20px／道具の2段 8px／道具 → 表 10px */
+/* T1：名前のマスの「＞」が右のさかいめに付いていた（右の余白 4px − 2px） */
+.ft-ptbl-s{padding-right:6px}
+.ft-ptbl-s .ft-crow-more{width:28px;margin-right:0}
+/* ギャラリーの札の中（9/10/8px → 10/12/12px） */
+.ft-gbody{padding:10px 12px 12px}
+.ft-gfields{margin-top:8px;padding-top:6px}
+/* 行の紙：前後の行の帯を、紙の見出しへ食いこませない（-4px → 0） */
+.ft-crow-nav{margin:0 0 var(--sp-3)}
