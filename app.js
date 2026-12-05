@@ -24409,7 +24409,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                 react_1.default.createElement("button", { type: "button", onClick: interimSave, disabled: !canSave || closing, "aria-label": "\u9014\u4E2D\u4FDD\u5B58", className: "min-h-[46px] px-2.5 flex items-center justify-center gap-1 rounded-full ft-tap ft-tap-icon shrink-0 " + (justSaved ? "" : "hover:bg-neutral-100"), style: { color: justSaved ? "#15803D" : "var(--th-800)", opacity: canSave ? 1 : 0.35 } },
                     justSaved ? react_1.default.createElement(SaveCheckIcon, { size: 18 }) : react_1.default.createElement(SaveArrowIcon, { size: 18 }),
                     react_1.default.createElement("span", { className: "fs-label font-bold whitespace-nowrap" }, justSaved ? "\u4FDD\u5B58\u6E08\u307F" : "\u9014\u4E2D\u4FDD\u5B58"))),
-            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-5 pb-28 ft-col" },
+            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
                 err && react_1.default.createElement("p", { className: "fs-body-sm font-bold text-rose-700 mb-3" }, err),
                 (rec.type === "schedule" || rec.type === "checklist") && (react_1.default.createElement("input", { value: rec.title, onChange: (e) => set({ title: e.target.value }), placeholder: "タイトル", className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } })),
                 /* 予定の種類（10.67.0〜）。タイトルのすぐ下。押すと下から種類の紙 */
@@ -25249,14 +25249,15 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
             r.type !== "memo" && body && (react_1.default.createElement(react_1.default.Fragment, null,
                 react_1.default.createElement(LinkedText, { text: body, className: "block fs-body leading-relaxed text-neutral-800 mb-1.5" }),
                 react_1.default.createElement(LinkCards, { text: body }))),
-            r.type === "schedule" && (r.body || "").trim() && (react_1.default.createElement("div", { className: "mt-2 mb-1.5 pl-1.5 border-l-2 border-neutral-200" },
-                react_1.default.createElement(LinkedText, { text: r.body, className: "fs-body-sm leading-relaxed text-neutral-600" }),
-                react_1.default.createElement(LinkCards, { text: r.body }))),
             r.type === "schedule" && (r.placeUrl || r.place) && (react_1.default.createElement("p", { className: "fs-body-sm mb-1.5 flex items-center gap-1 leading-[15px]" },
                 react_1.default.createElement(lucide_react_1.MapPin, { size: 14, className: "text-neutral-400 shrink-0" }),
                 isPlaceUrl(r.placeUrl || r.place)
                     ? react_1.default.createElement("a", { href: r.placeUrl || r.place, target: "_blank", rel: "noopener noreferrer", draggable: false, onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), className: "ft-link text-sky-700 min-w-0 break-words" }, r.placeUrl || r.place)
                     : react_1.default.createElement("a", { href: placeMapUrl(r.placeUrl || r.place), target: "_blank", rel: "noopener noreferrer", draggable: false, onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), className: "ft-link text-neutral-800 min-w-0 break-words" }, r.placeUrl || r.place))),
+            /* 予定のメモは場所の下（10.77.0〜）。**書く画面の並び（タイトル → 日時 → 場所 → メモ）と同じ順に出すこと** */
+            r.type === "schedule" && (r.body || "").trim() && (react_1.default.createElement("div", { className: "mt-2 mb-1.5 pl-1.5 border-l-2 border-neutral-200" },
+                react_1.default.createElement(LinkedText, { text: r.body, className: "fs-body-sm leading-relaxed text-neutral-600" }),
+                react_1.default.createElement(LinkCards, { text: r.body }))),
             /* 手書き（2.33.0〜）：紙のまま、切り取らずに見せる。押すと記録の画面（そこから書き直せる） */
             r.ink && (r.images || []).length > 0 && (react_1.default.createElement("div", { className: "ft-inkthumb mt-2 mb-2" },
                 react_1.default.createElement(Photo, { src: r.images[0], className: "block w-full", style: { aspectRatio: String(r.ink.ar || 1), objectFit: "contain", objectPosition: "top", maxHeight: 460 } }))),
@@ -27645,7 +27646,7 @@ function StepForm({ initial, onSave, onCancel, onDelete, plans, planId }) {
                         react_1.default.createElement(lucide_react_1.Undo2, { size: 20 })),
                     react_1.default.createElement("button", { type: "button", onClick: redo, disabled: !canRedo, "aria-label": "\u3084\u308A\u76F4\u3059", className: "w-10 h-10 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + (canRedo ? "text-neutral-500 hover:bg-neutral-100" : "text-neutral-300") },
                         react_1.default.createElement(lucide_react_1.Redo2, { size: 20 })))),
-            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-5 pb-28 ft-col" },
+            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
                 react_1.default.createElement(TextInput, { value: step.title, onChange: (e) => set({ title: e.target.value }), placeholder: "\u30BF\u30A4\u30C8\u30EB", className: "font-bold mb-3" }),
                 /* ②期限・Todayに表示 */
                 react_1.default.createElement(RowCard, { className: "mb-3" },
@@ -28043,8 +28044,8 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
                     ce(lucide_react_1.Ellipsis, { size: 22 })) }),
             /* 10.76.0〜 縦：いちばん上に探す欄（いつも出す）→ 件数の行 → 札。新しく書くのは右下の＋、いまある記録を入れるのは ••• から。
                横長（案5）：左に札（1列）、右に案内の列（探す欄・中身の種類と数・いちばん下に「＋ 新しい記録」）。横長では右下の＋は出さない */
-            wide ? ce("div", { className: "flex-1 min-h-0 flex ft-fwide" },
-                ce("div", { className: "flex-1 min-w-0 overflow-y-auto px-5 py-4" }, ce("div", { className: "ft-fwide-main" }, body())),
+            wide ? ce("div", { className: "flex-1 min-h-0 ft-fwide" },
+                ce("div", { className: "min-w-0 overflow-y-auto px-5 py-4" }, body()),
                 ce("aside", { className: "ft-fside" },
                     list.length ? searchBox() : null,
                     list.length ? ce("div", { className: "ft-fside-h" }, "中身") : null,
@@ -28408,7 +28409,7 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
         react_1.default.createElement("div", { ref: screenRef, className: "absolute inset-0 bg-app flex flex-col" },
             react_1.default.createElement("div", { ref: stripRef, "data-ft-edge": "", className: "absolute left-0 bottom-0 w-9 z-10", style: { touchAction: "none", top: "calc(env(safe-area-inset-top) + 71px)" } }),
             react_1.default.createElement(OverlayHeader, { title: "\u8868\u793A\u8A2D\u5B9A", onBack: leave, menuGuard: menuGuard }),
-            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-5 py-5 ft-col ft-pb-safe" },
+            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-4 py-4 ft-col ft-pb-safe" },
                 /* 10.2.0：どの設定も「左に名前・右で決める」1行にそろえた。
                    2〜3択（文字の大きさ・並び順）は、その場で押せる小さなピル（PillTabs sm）。ドラムを開かせない。
                    色は「基調の色」と「記録の色」の2行。記録の色は紙（ColorsSheet）の中でえらぶ。
@@ -28473,7 +28474,7 @@ function TagManageScreen({ tags, records, onAdd, onRename, onDelete, onMove, onR
         react_1.default.createElement("div", { ref: screenRef, className: "absolute inset-0 bg-app flex flex-col" },
             react_1.default.createElement("div", { ref: stripRef, "data-ft-edge": "", className: "absolute left-0 bottom-0 w-9 z-10", style: { touchAction: "none", top: "calc(env(safe-area-inset-top) + 71px)" } }),
             react_1.default.createElement(OverlayHeader, { title: "\u30BF\u30B0\u306E\u7DE8\u96C6", onBack: close }),
-            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-5 py-5 ft-col ft-pb-safe" },
+            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-4 py-4 ft-col ft-pb-safe" },
                 react_1.default.createElement("div", { className: "flex gap-2 mb-4" },
                     react_1.default.createElement("div", { className: "flex-1 min-w-0" },
                         react_1.default.createElement(TextInput, { value: draft, onChange: (e) => setDraft(e.target.value), placeholder: "\u65B0\u3057\u3044\u30BF\u30B0", onKeyDown: (e) => { if (e.key === "Enter" && draft.trim()) {
@@ -28935,7 +28936,7 @@ function SyncSheet({ launch, onClose, onOpenBackup }) {
                     st.enabled && st.email && react_1.default.createElement("p", { className: "fs-caption text-neutral-500 truncate" }, st.email)),
                 react_1.default.createElement("button", { type: "button", onClick: close, "aria-label": "\u9589\u3058\u308B", className: "w-11 h-11 -mr-2 flex items-center justify-center rounded-xl text-neutral-500 hover:bg-neutral-100 ft-tap ft-tap-icon" },
                     react_1.default.createElement(lucide_react_1.X, { size: 20 }))),
-            react_1.default.createElement("div", { className: "ft-sheet-body overflow-y-auto px-5 pt-5 pb-2" },
+            react_1.default.createElement("div", { className: "ft-sheet-body overflow-y-auto px-4 pt-4 pb-2" },
                 react_1.default.createElement(SyncFlow, { st: st }),
                 react_1.default.createElement(SyncStatusLine, { st: st }),
                 react_1.default.createElement(SyncProgress, { st: st }),
@@ -29173,7 +29174,7 @@ function BackupScreen({ data, onClose, onRestore, onBackedUp, needBackup, backup
             react_1.default.createElement(OverlayHeader, { title: "\u30D0\u30C3\u30AF\u30A2\u30C3\u30D7", onBack: close }),
             /* **中身の幅に上限を置くこと（2.30.0〜）。** タブレットでは ft-col が 56rem まで広がり、
                ボタンが極端に横長になっていた。この画面だけ gs-narrow（32rem）に収める */
-            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-5 py-5 ft-col ft-pb-safe gs-narrow" },
+            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-4 py-4 ft-col ft-pb-safe gs-narrow" },
                 react_1.default.createElement(GoogleSyncCard, null),
                 /* 10.58.0〜 この端末の記録と、ファイルで残す／戻すボタンを1枚のカードにまとめた（Google のカードと並ぶ形）。
                    「まだ書き出していない」は別の琥珀色の箱にせず、カードの中の1行（琥珀の字）で出す。
@@ -29276,7 +29277,7 @@ function HelpScreen({ onClose, zIndex }) {
         react_1.default.createElement("div", { ref: screenRef, className: "absolute inset-0 bg-app flex flex-col" },
             react_1.default.createElement("div", { ref: stripRef, "data-ft-edge": "", className: "absolute left-0 bottom-0 w-9 z-10", style: { touchAction: "none", top: "calc(env(safe-area-inset-top) + 71px)" } }),
             react_1.default.createElement(OverlayHeader, { title: "\u30D8\u30EB\u30D7", onBack: close }),
-            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-5 py-5 ft-col ft-pb-safe space-y-2 ft-seq" }, HELP_SECTIONS.map((s, i) => (react_1.default.createElement("div", { key: s.title, className: "rounded-2xl bg-white border border-neutral-200 overflow-hidden" },
+            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-4 py-4 ft-col ft-pb-safe space-y-2 ft-seq" }, HELP_SECTIONS.map((s, i) => (react_1.default.createElement("div", { key: s.title, className: "rounded-2xl bg-white border border-neutral-200 overflow-hidden" },
                 react_1.default.createElement("button", { type: "button", onClick: () => setOpen(open === i ? null : i), className: "w-full flex items-center gap-2 px-3.5 py-3 text-left min-h-[56px] ft-tap ft-tap-card hover:bg-neutral-50" },
                     react_1.default.createElement("span", { className: "flex-1 font-display fs-subhead text-neutral-900" }, s.title),
                     react_1.default.createElement(lucide_react_1.ChevronDown, { size: 18, className: "text-neutral-400 ft-chev " + (open === i ? "ft-chev-on" : "") })),
@@ -30258,7 +30259,7 @@ span.ft-ccol-t2 { background: transparent; color: var(--tx-4); }
 .ft-wmain:has(> .ft-wt.fill) { overflow-y: auto; padding-bottom: 16px; }
 /* iPhone の横向き（高さが低い横長）：右の面を細くして、左の週に幅を回す */
 @media (min-width: 820px) and (orientation: landscape) and (max-height: 520px) {
-  .ft-wsplit { grid-template-columns: minmax(0, 1fr) minmax(240px, 30%); }
+  .ft-wsplit { grid-template-columns: minmax(0, 1fr) var(--split-side); }
   /* 右の面が細いぶん、えらんだ日の見出しは1行に収める（10.45.0〜） */
   .ft-wside .ft-dayhd b { font-size: calc(var(--fs-subhead) * var(--ft-scale)); white-space: nowrap; }
 }
@@ -33188,7 +33189,7 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
                     ce("span", { style: { color: color.deep } }, typeIcon("checklist", 17)),
                     ce("span", { className: "fs-subhead font-bold text-neutral-700 truncate" }, N.checklist || TYPE_LABELS.checklist)),
                 ce("span", { className: "min-w-[52px] shrink-0" })),
-            ce("div", { className: "flex-1 overflow-y-auto px-5 pb-28 ft-col" },
+            ce("div", { className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
                 ce("input", { value: rec.text, onChange: (e) => set({ text: e.target.value }), placeholder: "タイトル", autoFocus: !!isNew, className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } }),
                 ce(WhenCollapse, { summary, open: whenOpen, onToggle: () => setWhenOpen((v) => !v) },
                     ce(RowCard, { className: "mb-3" },
