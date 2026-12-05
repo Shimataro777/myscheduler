@@ -33103,17 +33103,19 @@ function CollTable({ plan, color, patch }) {
         const topLead = lead && order.indexOf(lead) < nameAt ? lead : null;
         const restC = order.filter((c) => c.id !== "__name" && c !== topLead);
         const PW = { image: 64, check: 56, star: 116, date: 88, number: 80, select: 108, steps: 176, url: 150, text: 156 };
-        const tpl = restC.map((c) => (PW[c.type] || 140) + "px").join(" ");
+        /* 10.81.0〜 名前の列も止めずに、表ぜんたいを横にすべらせる。右はしに行のごみ箱（iPad の表と同じ） */
+        const tpl = restC.map((c) => (PW[c.type] || 140) + "px").join(" ") + " 48px";
         const sticky = (t) => ce("div", { className: "ft-ptbl-s" },
             topLead ? ce(CollCell, { t, c: topLead, color, onPatch: (d) => patchRow(t.id, d), bare: true }) : null,
             ce("span", { className: "ft-ptbl-name" }, nameCell(t)), moreBtn(t));
-        body = ce("div", { className: "ft-ptbl-wrap" }, ce("div", { className: "ft-ptbl", onScroll: (e) => e.currentTarget.classList.toggle("scrolled", e.currentTarget.scrollLeft > 2) },
+        /* 10.82.0〜 すべらせる枠は画面の幅いっぱい。表の左はし・右はしが見えているときだけ、画面に対して 16px あく（中の ft-ptbl-pad の余白） */
+        body = ce("div", { className: "ft-ptbl-wrap" }, ce("div", { className: "ft-ptbl" }, ce("div", { className: "ft-ptbl-pad" }, ce("div", { className: "ft-ptbl-in" },
             ce("div", { className: "ft-ptbl-r head" },
                 ce("div", { className: "ft-ptbl-s" }, ce("button", { type: "button", onClick: () => headTap(nameC), className: "ft-ctbl-h ft-tap al-l" }, ce("span", null, nameC.name), arrow(nameC))),
-                ce("div", { className: "ft-ptbl-g", style: { gridTemplateColumns: tpl } }, restC.map((c) => ce("button", { key: c.id, type: "button", onClick: () => headTap(c), className: "ft-ctbl-h ft-tap al-" + colAl(c, true) }, ce("span", null, c.name), arrow(c))))),
+                ce("div", { className: "ft-ptbl-g", style: { gridTemplateColumns: tpl } }, restC.map((c) => ce("button", { key: c.id, type: "button", onClick: () => headTap(c), className: "ft-ctbl-h ft-tap al-" + colAl(c, true) }, ce("span", null, c.name), arrow(c))), ce("span", { className: "ft-ctbl-h", "aria-hidden": "true" }))),
             rows.map((t) => ce("div", { key: t.id, className: "ft-ptbl-r" },
                 sticky(t),
-                ce("div", { className: "ft-ptbl-g", style: { gridTemplateColumns: tpl } }, restC.map((c) => ce("div", { key: c.id, className: "ft-ctbl-c al-" + colAl(c, false) + (c.type === "check" || c.type === "star" || c.type === "date" || c.type === "image" ? " c" : c.type === "select" ? " opt" : c.type === "steps" ? " st" : " in") + (c.type === "steps" ? " tap" : ""), onClick: c.type === "steps" ? () => setRowOpen(t.id) : undefined }, ce(CollCell, { t, c, color, onPatch: (d) => patchRow(t.id, d), bare: true }))))))));
+                ce("div", { className: "ft-ptbl-g", style: { gridTemplateColumns: tpl } }, restC.map((c) => ce("div", { key: c.id, className: "ft-ctbl-c al-" + colAl(c, false) + (c.type === "check" || c.type === "star" || c.type === "date" || c.type === "image" ? " c" : c.type === "select" ? " opt" : c.type === "steps" ? " st" : " in") + (c.type === "steps" ? " tap" : ""), onClick: c.type === "steps" ? () => setRowOpen(t.id) : undefined }, ce(CollCell, { t, c, color, onPatch: (d) => patchRow(t.id, d), bare: true }))), ce("div", { className: "ft-ctbl-c c del" }, delBtn(t)))))))));
     }
     else if (roomy) {
         /* 列の幅（7.6.0〜）。**表はいつも画面の幅ちょうど。横へ送らない**（列が増えたら、中身を折り返す）。

@@ -2066,23 +2066,24 @@ body{overflow-x:clip}
 .ft-gstars i{font-style:normal}
 .ft-gtext{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
 .ft-gthumb{display:block;width:28px;height:28px;border-radius:6px;overflow:hidden}
-/* 表（iPhone 縦 ＝ T1）。左はしは本文の線（16px）、右は画面のふちまで出して、次の列を見切れさせる */
-.ft-ptbl-wrap{position:relative;margin-right:-16px}
-.ft-ptbl-wrap::after{content:"";position:absolute;top:1px;right:0;bottom:1px;width:22px;pointer-events:none;background:linear-gradient(to right,rgba(255,255,255,0),#fff)}
-.ft-ptbl{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;border:1px solid #E3E9EE;border-right:0;border-radius:12px 0 0 12px;scrollbar-width:none}
+/* 表（iPhone 縦 ＝ T1。10.81.0〜 名前も止めずに、表ぜんたいを横にすべらせる）。
+   左右の余白は画面に対して同じ（本文の線 16px）。枠の中だけがすべる。右はしに行のごみ箱 */
+/* 10.82.0〜 すべらせる枠は画面のふちからふちまで（本文の 16px を打ち消す）。表の左右のはしが見えているときだけ 16px あく */
+.ft-ptbl-wrap{position:relative;margin:0 -16px}
+.ft-ptbl{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:none}
+.ft-ptbl-pad{display:inline-flex;min-width:100%;padding:0 16px;box-sizing:border-box;vertical-align:top}
+.ft-ptbl-in{flex:1 0 auto;border:1px solid #E3E9EE;border-radius:12px;overflow:hidden}
 .ft-ptbl::-webkit-scrollbar{display:none}
 .ft-ptbl-r{display:flex;width:max-content;min-width:100%;border-bottom:1px solid #EEF1F3}
 .ft-ptbl-r:last-child{border-bottom:0}
 .ft-ptbl-r.head{background:#F6F8FA;border-bottom-color:#E3E9EE}
-.ft-ptbl-s{position:sticky;left:0;z-index:2;flex:none;width:168px;display:flex;align-items:center;gap:6px;padding:6px 4px 6px 10px;background:#fff;border-right:1px solid #E3E9EE;transition:box-shadow .15s}
-.ft-ptbl-r.head .ft-ptbl-s{background:#F6F8FA;padding:0}
+.ft-ptbl-s{flex:none;width:176px;display:flex;align-items:center;gap:6px;padding:6px 4px 6px 10px;border-right:1px solid #EEF1F3}
+.ft-ptbl-r.head .ft-ptbl-s{padding:0;border-right-color:#E3E9EE}
 .ft-ptbl-r.head .ft-ptbl-s .ft-ctbl-h{flex:1;border:0;background:transparent}
-.ft-ptbl.scrolled .ft-ptbl-s{box-shadow:4px 0 8px -4px rgba(20,30,40,.18)}
 .ft-ptbl-name{flex:1;min-width:0}
 .ft-ptbl-name .ft-ccell-in{font-weight:700}
 .ft-ptbl-s .ft-crow-more{flex:none;width:26px;margin-right:-2px}
-.ft-ptbl-g{display:grid;flex:none}
+.ft-ptbl-g{display:grid;flex:1 0 auto}
 .ft-ptbl-g > .ft-ctbl-h{border:0;border-right:1px solid #E3E9EE;background:transparent;min-height:40px}
 .ft-ptbl-g > .ft-ctbl-c{border-bottom:0;border-right:1px solid #EEF1F3;min-height:52px}
 .ft-ptbl-g > :last-child{border-right:0}
-.ft-ptbl-g{padding-right:24px}
