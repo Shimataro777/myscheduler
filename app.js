@@ -17191,7 +17191,7 @@ exports.useFormStatus = function () {
 exports.version = "19.2.5";
 
 };
-__maps[5] = {"react":1,"lucide-react":6};
+__maps[5] = {"react":1,"lucide-react":6,"react-dom":4};
 __defs[5] = function(module, exports, require){ var process = __process;
 "use strict";
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
@@ -17231,6 +17231,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.default = App;
 const react_1 = __importStar(require("react"));
 const lucide_react_1 = require("lucide-react");
+/* 10.86.0〜 拡大窓などを、画面のいちばん外（.ft-root）へ出すために使う（createPortal）。toRoot を参照 */
+const react_dom_1 = require("react-dom");
 /* ============================================================
    My手帳（旧 Hibi）— 日々の記録アプリ
    ・記録はこの端末に保存される。Google連携をしたときだけ、本人のGoogleドライブにも同期する（開発者のサーバーには送らない）
@@ -25729,6 +25731,67 @@ function PhotoViewer({ images, index, onClose, actions }) {
             lockTypes.forEach((t) => el.removeEventListener(t, lock));
         };
     }, []); // eslint-disable-line
+    /* ---- 端末に保存（10.87.0〜。持ち主の指摘「記録に入れた画像を、あらためて端末に保存できない」） ----
+       iPhone / iPad：共有シート（navigator.share に画像のファイルを渡す）→「画像を保存」で写真に入る。
+       共有シートを出せない端末（パソコンなど）：ふつうのダウンロード。
+       **共有シートは、押したその場で出すこと。** 押してから画像を読みに行くと、iPhone が「押した直後」と見なさず出さないことがある。
+       だから、いま見ている絵のファイルを先に作っておく（filesRef。見ている絵が変わるたびに用意する） */
+    const filesRef = (0, react_1.useRef)({});
+    const makeFile = async (k) => {
+        if (filesRef.current[k])
+            return filesRef.current[k];
+        const src = list[k];
+        if (!src)
+            return null;
+        const url = isPhotoRef(src) ? (photoCache.get(src.slice(6)) || await photoGet(src.slice(6))) : src;
+        if (!url)
+            return null;
+        const blob = await (await fetch(url)).blob();
+        const type = blob.type || "image/jpeg";
+        const ext = type.indexOf("png") >= 0 ? "png" : type.indexOf("webp") >= 0 ? "webp" : type.indexOf("gif") >= 0 ? "gif" : "jpg";
+        const d = new Date();
+        const p2 = (x) => String(x).padStart(2, "0");
+        const name = `techo-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${list.length > 1 ? "-" + (k + 1) : ""}.${ext}`;
+        const file = new File([blob], name, { type });
+        filesRef.current[k] = file;
+        return file;
+    };
+    (0, react_1.useEffect)(() => { makeFile(i).catch(() => { }); }, [i]); // eslint-disable-line
+    const canShareFile = (f) => { try {
+        return !!(f && navigator.share && navigator.canShare && navigator.canShare({ files: [f] }));
+    }
+    catch (e) {
+        return false;
+    } };
+    const download = (f) => {
+        const url = URL.createObjectURL(f);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = f.name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+    };
+    const saveNow = () => {
+        const k = st.current.i;
+        const ready = filesRef.current[k];
+        if (ready && canShareFile(ready)) {
+            /* title は渡さないこと（iPhone が余分なテキストまで保存する。バックアップの書き出しと同じ） */
+            navigator.share({ files: [ready] }).catch((e) => { if (!(e && e.name === "AbortError"))
+                download(ready); });
+            return;
+        }
+        makeFile(k).then((f) => {
+            if (!f)
+                return;
+            if (canShareFile(f))
+                navigator.share({ files: [f] }).catch((e) => { if (!(e && e.name === "AbortError"))
+                    download(f); });
+            else
+                download(f);
+        }).catch(() => { });
+    };
     const goto = (n) => {
         const s = st.current;
         s.i = Math.max(0, Math.min(last, n));
@@ -25751,7 +25814,11 @@ function PhotoViewer({ images, index, onClose, actions }) {
                     list.length > 1 && (react_1.default.createElement("span", { className: "fs-body-sm text-white/70 tabular-nums pr-3" },
                         i + 1,
                         " / ",
-                        list.length))),
+                        list.length)),
+                    /* 端末に保存（10.87.0〜）。右上。iPhone では共有シートが出るので「画像を保存」を押す */
+                    react_1.default.createElement("button", { type: "button", onClick: saveNow, "aria-label": "\u7AEF\u672B\u306B\u4FDD\u5B58", className: "ft-pv-save ft-tap" },
+                        react_1.default.createElement(lucide_react_1.Download, { size: 17 }),
+                        "\u4FDD\u5B58")),
                 /* 下のボタン（9.0.0〜。コレクションの画像の列の「差し替える・削除」）。渡したときだけ */
                 actions && actions.length ? react_1.default.createElement("div", { className: "ft-pv-acts pointer-events-auto" }, actions.map((a) => react_1.default.createElement("button", { key: a.label, type: "button", onClick: a.onTap, className: "ft-tap" + (a.danger ? " danger" : "") }, a.icon || null, a.label))) : null,
                 !(actions && actions.length) && list.length > 1 && (react_1.default.createElement("div", { className: "absolute left-0 right-0 bottom-0 flex items-center justify-center gap-1.5 pointer-events-auto", style: { paddingBottom: "calc(env(safe-area-inset-bottom) + 20px)", paddingTop: 12 } }, list.map((_, k) => (react_1.default.createElement("button", { key: k, type: "button", "aria-label": `${k + 1}枚目`, onClick: () => goto(k), className: "w-6 h-6 flex items-center justify-center" },
@@ -32703,6 +32770,16 @@ function OptEditor({ c, onChange, askDel, auto }) {
    ・空のときは点線の「＋」。押すと端末の写真をえらぶ
    ・絵は記録の写真と同じ置き場（photoPut、長辺 960px）に入れ、マスには「photo:番号」だけを持つ。
      **マスに絵そのもの（data URL）を入れないこと。** 計画は Google 連携で丸ごと送るので重くなる */
+/* 重なる窓を、いまの場所ではなく画面のいちばん外（.ft-root の直下）に出す（10.86.0〜）。
+   **表のマスや紙の中から拡大窓を開くときに使うこと。** その場に作ると、横にすべる表（.ft-ptbl）・角を切る枠（overflow:hidden）・
+   キーボードで持ち上げた紙（transform）の中に入り、iPhone では窓が枠に切られたり、ずれたり、指が表に取られたりした。
+   .ft-root に出すのは、色（--th-*）・字の大きさ（--ft-scale）・字を選べない決まりを、ほかの窓と同じに受けるため */
+function toRoot(node) {
+    if (!node)
+        return null;
+    const host = typeof document !== "undefined" ? (document.querySelector(".ft-root") || document.body) : null;
+    return host ? react_dom_1.createPortal(node, host) : node;
+}
 function ImgColCell({ value, onChange, size = 40, plus, label }) {
     const ce = react_1.default.createElement;
     const fileRef = (0, react_1.useRef)(null);
@@ -32731,13 +32808,16 @@ function ImgColCell({ value, onChange, size = 40, plus, label }) {
     const box = { width: size, height: size };
     return ce("span", { className: "ft-cimg", onClick: (e) => e.stopPropagation() },
         ce("input", { ref: fileRef, type: "file", accept: "image/*", style: { position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }, onChange: (e) => pick(e.target.files && e.target.files[0]) }),
-        value ? ce("button", { type: "button", onClick: () => setView(true), "aria-label": (label || "画像") + "を大きく見る", className: "ft-cimg-th ft-tap", style: box }, ce(Photo, { src: value, className: "block w-full h-full", style: { objectFit: "cover" } }))
+        value ? ce("button", { type: "button", onClick: () => { /* 打っている欄があれば、先にキーボードを閉じる（持ち上げた画面が窓の下で動かないように） */ const a = document.activeElement; if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && a.blur)
+                a.blur(); setView(true); }, "aria-label": (label || "画像") + "を大きく見る", className: "ft-cimg-th ft-tap", style: box }, ce(Photo, { src: value, className: "block w-full h-full", style: { objectFit: "cover" } }))
             : ce("button", { type: "button", onClick: open, disabled: busy, "aria-label": (label || "画像") + "を追加", className: "ft-cimg-add ft-tap" + (plus ? " plus" : ""), style: plus ? undefined : box }, busy ? ce(Spinner, { size: 14 }) : ce(lucide_react_1.Plus, { size: plus ? 11 : 16 }), plus ? label : null),
-        view && value ? ce(PhotoViewer, { images: [value], index: 0, onClose: () => setView(false), actions: [
-                { label: "差し替える", icon: ce(lucide_react_1.Image, { size: 17 }), onTap: () => { setView(false); setTimeout(open, 60); } },
+        /* 拡大窓と削除の確かめは、画面のいちばん外へ（toRoot）。記録の画面の写真と同じ窓・同じ動き */
+        view && value ? toRoot(ce(PhotoViewer, { images: [value], index: 0, onClose: () => setView(false), actions: [
+                /* 写真をえらぶ画面は、押したその場で開くこと（setTimeout の中では、iPhone が開かないことがある） */
+                { label: "差し替える", icon: ce(lucide_react_1.Image, { size: 17 }), onTap: () => { open(); setView(false); } },
                 { label: "削除", danger: true, icon: ce(lucide_react_1.Trash2, { size: 17 }), onTap: () => { setView(false); askDel("この画像を削除しますか", () => onChange("")); } },
-            ] }) : null,
-        askNode);
+            ] })) : null,
+        toRoot(askNode));
 }
 function CollCell({ t, c, color, onPatch, bare, auto }) {
     const ce = react_1.default.createElement;
@@ -32928,8 +33008,8 @@ function ColEditSheet({ col, isNew, isName, askDel, onCancel, onSave }) {
 }
 function ColSettings({ order, setCols, onName, askDel, customW, onResetW, onCancel, onDone, initCol }) {
     const ce = react_1.default.createElement;
-    /* initCol ＝ 表の見出しから開いたときの列（10.84.0〜）。その列を直す紙をはじめから重ねて開く。閉じると列の一覧 */
-    const [edit, setEdit] = (0, react_1.useState)(() => (initCol ? { col: initCol } : null)); // { col, isNew }
+    /* initCol ＝ 表の見出しから開いたときの列（10.84.0〜）。その列の「列を直す」の紙だけを出す（下の if） */
+    const [edit, setEdit] = (0, react_1.useState)(null); // { col, isNew }
     const [picking, setPicking] = (0, react_1.useState)(false);
     const { dragId, setRow, handleProps, rowStyle } = useReorder(order, setCols);
     const sub = (c) => [c.id === "__name" ? "名前の列" : colTypeName(c.type), c.type === "select" ? `${optsOf(c).length}件` : "", (c.al || c.alH) ? `中身は${AL_NAMES[colAl(c, false)]}そろえ` : ""].filter(Boolean).join("・");
@@ -32945,6 +33025,9 @@ function ColSettings({ order, setCols, onName, askDel, customW, onResetW, onCanc
             setCols(order.map((x) => (x.id === nc.id ? nc : x)));
         setEdit(null);
     };
+    /* 10.85.0〜 表の見出しから開いたとき（initCol）は「列を直す」の紙だけ。決定・キャンセルでそのまま閉じ、列の設定の一覧は出さない（持ち主の指示） */
+    if (initCol)
+        return ce(ColEditSheet, { col: initCol, isNew: false, isName: initCol.id === "__name", askDel, onCancel, onSave: (nc) => { save(nc); onDone(); } });
     return ce(react_1.default.Fragment, null,
         ce(SheetDialog, { title: "列の設定", confirmLabel: "完了", onCancel, onConfirm: onDone },
             ce("div", { className: "ft-shead first" }, ce("p", { className: "ft-psheet-k" }, "列"), ce("span", { className: "flex-1" }),

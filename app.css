@@ -2116,3 +2116,6 @@ body{overflow-x:clip}
 .ft-sopt-dirs button{min-height:34px;padding:0 10px;border-radius:999px;background:#F1F4F6;color:var(--tx-3);font-size:calc(var(--fs-label) * var(--ft-scale));font-weight:700;white-space:nowrap}
 .ft-sopt2.on .ft-sopt-dirs button:not(.on){background:#fff;box-shadow:inset 0 0 0 1px #DCE3E8}
 .ft-shint{margin:8px 2px 0;font-size:calc(var(--fs-caption) * var(--ft-scale));color:var(--tx-4);line-height:1.5}
+
+/* ===== 10.87.0 拡大窓の「保存」（右上） ===== */
+.ft-pv-save{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;margin-right:4px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:calc(var(--fs-body-sm, 14px) * var(--ft-scale, 1));font-weight:700}
