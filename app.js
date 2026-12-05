@@ -27985,6 +27985,16 @@ function FolderSetupSheet({ folder, records, onCancel, onSave }) {
                 fPickOpen && (react_1.default.createElement(FolderPickDialog, { title: "フォルダを選ぶ", zIndex: 2147483250, selected: draft.folders, folders: others, onApply: (v) => { setD({ folders: v }); setFPickOpen(false); }, onCancel: () => setFPickOpen(false) })))),
         leaveAsk && (react_1.default.createElement(ConfirmDialog, { title: "保存せずに閉じますか", body: "変えた内容は残りません。", danger: false, confirmLabel: "閉じる", onCancel: () => setLeaveAsk(false), onConfirm: () => { setLeaveAsk(false); close(); } }))));
 }
+/* フォルダの右の列（横長）の「中身」の1行。種類ごとの数。押すとその種類だけ（10.76.0〜） */
+function FolderTypeRow({ type, n, on, onTap }) {
+    const ce = react_1.default.createElement;
+    const N = useTypeNames();
+    const c = useTypeColor(type || FOLDER_TYPE);
+    return ce("button", { type: "button", onClick: onTap, "aria-pressed": on, className: "ft-fside-t ft-tap" + (on ? " on" : "") },
+        ce("span", { className: "ft-kbadge", style: { width: 28, height: 28, borderRadius: 8, background: mixHex(c.soft, c.line, 0.6), color: c.deep } }, type ? typeIcon(type, 15) : ce(lucide_react_1.Folder, { size: 15 })),
+        ce("span", { className: "flex-1 min-w-0 truncate text-left" }, type ? (N[type] || TYPE_LABELS[type] || type) : "すべて"),
+        ce("b", { className: "tabular-nums" }, n));
+}
 function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecord, onEditRecord, onToggleItem, onPin, order, onOrder }) {
     /* このフォルダから外すための選ぶしくみ。
        **記録そのものを消せるようにしないこと。** ここはフォルダの中身を出し入れする場所で、
@@ -28004,43 +28014,57 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
     const [renameOpen, setRenameOpen] = (0, react_1.useState)(false);
     const [delOpen, setDelOpen] = (0, react_1.useState)(false);
     const list = (0, react_1.useMemo)(() => sortRecords(folderRecords(folder, records), order), [folder, records, order]);
-    /* このフォルダの中を探す（10.74.0〜）。語は「探す」と同じ分け方・同じ当たり方（recordAllText） */
-    const [finding, setFinding] = (0, react_1.useState)(false);
-    const [fq, setFq] = (0, react_1.useState)("");
-    const fWords = (0, react_1.useMemo)(() => (finding ? searchWords(fq) : []), [finding, fq]);
-    const shown = (0, react_1.useMemo)(() => (fWords.length ? list.filter((r) => { const t = recordAllText(r).toLowerCase(); return fWords.every((w) => t.includes(w)); }) : list), [list, fWords]);
-    const fc = useTypeColor(FOLDER_TYPE);
+    /* このフォルダの中を探す（10.76.0〜 探す欄はいつも出しておく。押す手間をなくす）。
+       語は「探す」と同じ分け方・同じ当たり方（recordAllText）。横長では、右の列の「中身」で種類も絞れる */
     const ce = react_1.default.createElement;
+    const wide = useWideLand();
+    const [fq, setFq] = (0, react_1.useState)("");
+    const [fType, setFType] = (0, react_1.useState)("");
+    const fWords = (0, react_1.useMemo)(() => searchWords(fq), [fq]);
+    const typeCounts = (0, react_1.useMemo)(() => { const m = new Map(); list.forEach((r) => m.set(r.type, (m.get(r.type) || 0) + 1)); return [...m.entries()]; }, [list]);
+    const typeOn = wide && fType && typeCounts.some(([t]) => t === fType) ? fType : "";
+    const shown = (0, react_1.useMemo)(() => list.filter((r) => (!typeOn || r.type === typeOn) && (!fWords.length || (() => { const t = recordAllText(r).toLowerCase(); return fWords.every((w) => t.includes(w)); })())), [list, fWords, typeOn]);
+    const searchBox = (cls) => ce("label", { className: "ft-fsearch " + (cls || "") },
+        ce(lucide_react_1.Search, { size: 18, className: "shrink-0 text-neutral-400" }),
+        ce("input", { type: "search", value: fq, onChange: (e) => setFq(e.target.value), placeholder: `${folder.name || "このフォルダ"}の中を探す`, enterKeyHint: "search", "aria-label": "このフォルダの中を探す", className: "ft-fsearch-in" }),
+        fq ? ce("button", { type: "button", onClick: () => setFq(""), "aria-label": "探す語を消す", className: "ft-fsearch-x ft-tap" }, ce(lucide_react_1.X, { size: 13, strokeWidth: 3 })) : null);
+    const fc = useTypeColor(FOLDER_TYPE);
+    const body = () => ce(react_1.default.Fragment, null,
+        ce("div", { className: "-mx-5 px-4" },
+            ce(ListHeadRow, { sel: sel, list: list, right: shown.length === list.length ? `${list.length}件` : `${shown.length}件／${list.length}件`, sort: ce(OrderToggle, { value: order, onChange: onOrder }) })),
+        (fWords.length || typeOn) && !shown.length ? ce("p", { className: "fs-body text-neutral-400 py-8 text-center" }, "見つかりません") : null,
+        shown.length ? (wide ? ce("div", { className: CARD_LIST }, rows()) : ce(CardWall, null, rows()))
+            : (list.length ? null : ce("p", { className: "fs-body text-neutral-400 py-10 text-center leading-relaxed" }, "まだ何も入っていません", ce("br"), ce("span", { className: "fs-label" }, wide ? "「新しい記録」で書くか、••• から記録を選んで入れられます" : "右下の＋で書くか、••• から記録を選んで入れられます"))));
+    const rows = () => shown.map((r) => (ce(RecordRow, { key: r.id, r: r, showDate: true, hits: fWords.length ? recordHits(r, fWords) : undefined, hitWords: fWords.length ? fWords : undefined, onEdit: onEditRecord, onToggleItem: onToggleItem, onPin: onPin, hideFolder: folder.id, selectMode: sel.on, onLongSelect: (r2) => sel.startWith(r2), selected: sel.ids.has(r.id), onSelect: sel.toggle })));
     return (ce(OverlayScreen, { from: "right", closing: closing },
         ce("div", { ref: screenRef, className: "absolute inset-0 bg-app flex flex-col" },
             ce("div", { ref: stripRef, "data-ft-edge": "", className: "absolute left-0 bottom-0 w-9 z-10", style: { touchAction: "none", top: "calc(env(safe-area-inset-top) + 71px)" } }),
             ce(OverlayHeader, { title: folder.name || "（名前なし）", onBack: close, right: ce("button", { type: "button", onClick: () => setMenuOpen(true), "aria-label": "このフォルダの操作", "aria-haspopup": "dialog", className: "w-11 h-11 flex items-center justify-center rounded-full text-neutral-600 ft-tap ft-tap-icon" },
                     ce(lucide_react_1.Ellipsis, { size: 22 })) }),
-            ce("div", { className: "flex-1 overflow-y-auto px-5 py-4 ft-col ft-colwide pad-fab" },
-                /* 5.0.0：新しく書くのは右下の＋だけ。いまある記録は、見出しの行の「選んで入れる」から */
-                ce("div", { className: "-mx-5 px-4" },
-                    ce(ListHeadRow, { sel: sel, list: list, right: `${list.length}件`, sort: ce(OrderToggle, { value: order, onChange: onOrder }) })),
-                /* 10.74.0〜 いちばん上の2つの札：左「記録を入れる」（いまある記録を選んで入れる）・右「このフォルダを探す」。
-                   どの向きでも同じ2列（横長で 320px だけの半端な幅にしないこと）。探すを押すと、同じ場所が検索の欄になる（× で戻る）。
-                   新しく書くのは右下の＋だけ（**同じ働きのボタンを2つ置かないこと**） */
-                sel.on ? null : (finding
-                    ? ce("div", { className: "ft-fput find" },
-                        ce("label", { className: "ft-ffind" },
-                            ce(lucide_react_1.Search, { size: 18, className: "shrink-0 text-neutral-400" }),
-                            ce("input", { value: fq, onChange: (e) => setFq(e.target.value), placeholder: "このフォルダの中を探す", enterKeyHint: "search", "aria-label": "このフォルダの中を探す", className: "ft-ffind-in" }),
-                            ce("button", { type: "button", onClick: () => { setFq(""); setFinding(false); }, "aria-label": "探すのをやめる", className: "ft-ffind-x ft-tap" }, ce(lucide_react_1.X, { size: 18 }))))
-                    : ce("div", { className: "ft-fput" },
-                        ce("button", { type: "button", onClick: () => setSetup(true), className: "ft-fput-b ft-tap ft-tap-card" }, ce(lucide_react_1.FolderPlus, { size: 20 }), ce("span", null, "記録を入れる")),
-                        ce("button", { type: "button", onClick: () => setFinding(true), disabled: !list.length, className: "ft-fput-b find ft-tap ft-tap-card" }, ce(lucide_react_1.Search, { size: 19 }), ce("span", null, "探す")))),
-                finding && fq.trim() && !shown.length ? ce("p", { className: "fs-body text-neutral-400 py-8 text-center" }, "見つかりません") : null,
-                shown.length ? ce(CardWall, null, shown.map((r) => (ce(RecordRow, { key: r.id, r: r, showDate: true, hits: fWords.length ? recordHits(r, fWords) : undefined, hitWords: fWords.length ? fWords : undefined, onEdit: onEditRecord, onToggleItem: onToggleItem, onPin: onPin, hideFolder: folder.id, selectMode: sel.on, onLongSelect: (r2) => sel.startWith(r2), selected: sel.ids.has(r.id), onSelect: sel.toggle })))) : (list.length ? null : ce("p", { className: "fs-body text-neutral-400 py-10 text-center leading-relaxed" }, "まだ何も入っていません", ce("br"), ce("span", { className: "fs-label" }, "上の「記録を入れる」か、右下の＋から書けます")))),
-            !sel.on && (ce("button", { type: "button", onClick: () => onAddRecord(folder), "aria-label": "このフォルダに新しく書く", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center card-soft ft-tap ft-fab", style: { zIndex: 40, bottom: "calc(env(safe-area-inset-bottom) + 24px)" } },
+            /* 10.76.0〜 縦：いちばん上に探す欄（いつも出す）→ 件数の行 → 札。新しく書くのは右下の＋、いまある記録を入れるのは ••• から。
+               横長（案5）：左に札（1列）、右に案内の列（探す欄・中身の種類と数・いちばん下に「＋ 新しい記録」）。横長では右下の＋は出さない */
+            wide ? ce("div", { className: "flex-1 min-h-0 flex ft-fwide" },
+                ce("div", { className: "flex-1 min-w-0 overflow-y-auto px-5 py-4" }, ce("div", { className: "ft-fwide-main" }, body())),
+                ce("aside", { className: "ft-fside" },
+                    list.length ? searchBox() : null,
+                    list.length ? ce("div", { className: "ft-fside-h" }, "中身") : null,
+                    list.length ? ce("div", { className: "ft-fside-types" },
+                        ce(FolderTypeRow, { type: "", n: list.length, on: !typeOn, onTap: () => setFType("") }),
+                        typeCounts.map(([t, n]) => ce(FolderTypeRow, { key: t, type: t, n, on: typeOn === t, onTap: () => setFType(typeOn === t ? "" : t) }))) : null,
+                    ce("span", { className: "flex-1" }),
+                    sel.on ? null : ce("button", { type: "button", onClick: () => onAddRecord(folder), className: BTN_PRIMARY + " ft-fside-add" }, ce(lucide_react_1.Plus, { size: 20, strokeWidth: 2.4 }), "新しい記録")))
+                : ce("div", { className: "flex-1 overflow-y-auto px-5 py-4 ft-col ft-colwide pad-fab" },
+                    list.length ? ce("div", { className: "ft-fsearch-top" }, searchBox()) : null,
+                    body()),
+            !sel.on && !wide && (ce("button", { type: "button", onClick: () => onAddRecord(folder), "aria-label": "このフォルダに新しく書く", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center card-soft ft-tap ft-fab", style: { zIndex: 40, bottom: "calc(env(safe-area-inset-bottom) + 24px)" } },
                 ce(lucide_react_1.Plus, { size: 26 }))),
             ce(SelectBar, { sel: sel, list: list, extraLabel: "フォルダから外す", onExtra: removeFromFolder }),
             menuOpen && (ce(TypePickSheet, { title: folder.name || "フォルダ",
-                types: ["__rename", "__delete"], danger: ["__delete"], labels: { __rename: "名前とアイコン", __delete: "このフォルダを削除" }, icons: { __rename: ce(lucide_react_1.Pencil, { size: 22 }), __delete: ce(lucide_react_1.Trash2, { size: 22 }) }, onCancel: () => setMenuOpen(false), onPick: (k) => {
+                types: ["__put", "__rename", "__delete"], danger: ["__delete"], labels: { __put: "記録を選んで入れる", __rename: "名前とアイコン", __delete: "このフォルダを削除" }, icons: { __put: ce(lucide_react_1.FolderPlus, { size: 22 }), __rename: ce(lucide_react_1.Pencil, { size: 22 }), __delete: ce(lucide_react_1.Trash2, { size: 22 }) }, onCancel: () => setMenuOpen(false), onPick: (k) => {
                     setMenuOpen(false);
-                    if (k === "__rename")
+                    if (k === "__put")
+                        setSetup(true);
+                    else if (k === "__rename")
                         setRenameOpen(true);
                     else
                         setDelOpen(true);
@@ -30372,21 +30396,29 @@ span.ft-ccol-t2 { background: transparent; color: var(--tx-4); }
 
 /* ===== 10.67.0 記録の札：［左の列］［しるしの列］［札］ =====
    --rr-l1 ＝ 題名1行の高さ。左の列の1行目・しるしのまん中・題名の1行目を、この高さでそろえる */
-.ft-rr { --rr-lead: 44px; --rr-rail: 34px; --rr-gap: 8px; --rr-l1: calc(var(--fs-subhead) * var(--ft-scale) * 1.42);
-  --rr-top: 13px; --rr-bd: 32px; position: relative; display: grid; grid-template-columns: var(--rr-lead) var(--rr-rail) minmax(0, 1fr);
+/* 10.76.0〜（W5）左の2列を細く：左の列 38・しるし 24（札が 20px 広がる）。
+   しるしは札の1行目（題名）のまん中。左の列（開始・日付）は、しるしと**上はしをそろえる**（持ち主の指示）。
+   --rr-top ＝ しるしの上はし ＝ 札のふち 1 ＋ 内側の余白 12 ＋ (1行目の高さ − しるし) / 2 */
+.ft-rr { --rr-lead: calc(38px * var(--ft-scale)); --rr-rail: 24px; --rr-gap: 6px; --rr-l1: calc(var(--fs-subhead) * var(--ft-scale) * 1.42);
+  --rr-bd: 24px; --rr-top: calc(13px + (var(--rr-l1) - var(--rr-bd)) / 2); position: relative; display: grid; grid-template-columns: var(--rr-lead) var(--rr-rail) minmax(0, 1fr);
   column-gap: var(--rr-gap); padding: 0 16px var(--gap-card); }
 .ft-rr.nolead { grid-template-columns: var(--rr-rail) minmax(0, 1fr); }
-@media (max-width: 359px) { .ft-rr { --rr-lead: 40px; --rr-rail: 32px; --rr-gap: 6px; } }
+@media (max-width: 359px) { .ft-rr { --rr-lead: calc(36px * var(--ft-scale)); --rr-rail: 22px; --rr-gap: 5px; --rr-bd: 22px; } }
 /* 10.73.0〜 左の列（開始・終了）としるしは、どちらも札の1行目の上（--rr-top）から始め、
    左の列のかたまりを、しるし（--rr-bd ＝ 32px）の高さのまん中にそろえる。
    2行（開始＋終了）でも1行でも、しるしと左の列が1つの組に見える（10.72.0 までは開始だけをしるしのまん中に合わせ、終了が下にはみ出して見えた） */
-.ft-rr-lead { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; margin-top: var(--rr-top);
-  min-height: var(--rr-bd); align-self: start; min-width: 0; }
-.ft-rr-l1 { font-weight: 700; color: var(--tx-1); white-space: nowrap; line-height: 1.25;
-  font-size: calc(var(--fs-body) * var(--ft-scale)); }
+/* 字の上はし（行の箱でなく、字そのもの）をしるしの上はしに合わせるため、1行目は行の高さを詰めて少し上へ */
+.ft-rr-lead { display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-start; margin-top: calc(var(--rr-top) - 2px);
+  align-self: start; min-width: 0; }
+.ft-rr-l1 { font-weight: 700; color: var(--tx-1); white-space: nowrap; line-height: 1.2;
+  font-size: calc(var(--fs-body-sm) * var(--ft-scale)); }
 .ft-rr-l1.mute { color: var(--tx-3); font-size: calc(var(--fs-label) * var(--ft-scale)); }
 .ft-rr-l2 { color: var(--tx-4); white-space: nowrap; line-height: 1.25; font-size: calc(var(--fs-label) * var(--ft-scale)); }
 .ft-rr-lead.date .ft-rr-l1 { font-size: calc(var(--fs-body-sm) * var(--ft-scale)); }
+.ft-rr-l1 + .ft-rr-l2 { margin-top: 1px; }
+/* しるしは 24px（呼ぶ側が 32 で作っていても、ここで小さくする） */
+.ft-rr-rail > .ft-kbadge { width: var(--rr-bd) !important; height: var(--rr-bd) !important; border-radius: 7px !important; }
+.ft-rr-rail > .ft-kbadge svg { width: 14px; height: 14px; }
 .ft-rr-rail { position: relative; display: flex; justify-content: center; align-items: flex-start; padding-top: var(--rr-top); }
 .ft-rr-rail > i { position: absolute; left: 50%; width: 2px; margin-left: -1px; background: #E3E7EB; }
 .ft-rr-rail > i.up { top: 0; height: calc(var(--rr-top) + var(--rr-bd) / 2); }
