@@ -25486,9 +25486,7 @@ function PhotoViewer({ images, index, onClose, actions }) {
             return;
         }
         tapRef.current.at = now;
-        if (st.current.scale > 1.05)
-            return;
-        tapRef.current.timer = setTimeout(() => { dismiss(); }, win);
+        /* **一度たたきでは閉じない（10.88.0〜。持ち主の指示）。** 閉じるのは、下へ払う・✕ だけ */
     };
     const onDown = (e) => {
         e.stopPropagation();
@@ -25517,8 +25515,10 @@ function PhotoViewer({ images, index, onClose, actions }) {
             s.baseTy = s.ty;
             s.mode = s.scale > 1 ? "pan" : null; // null ＝ 縦か横か、まだ決めていない
             s.moved = false;
+            startHold();
         }
         else if (s.pts.size === 2) {
+            endHold();
             const p = [...s.pts.values()];
             s.startDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) || 1;
             s.startScale = s.scale;
@@ -25561,6 +25561,12 @@ function PhotoViewer({ images, index, onClose, actions }) {
             return;
         }
         const dx = e.clientX - s.startX, dy = e.clientY - s.startY;
+        /* 長押しの合図が出たあとは、少しの指のぶれでは絵を動かさない。大きく動かしたら長押しをやめる */
+        if (s.hold === "on") {
+            if (Math.hypot(dx, dy) <= 24)
+                return;
+            endHold();
+        }
         if (!s.mode) {
             if (Math.abs(dx) < 8 && Math.abs(dy) < 8)
                 return;
@@ -25569,6 +25575,8 @@ function PhotoViewer({ images, index, onClose, actions }) {
         }
         if (Math.abs(dx) > 8 || Math.abs(dy) > 8)
             s.moved = true;
+        if (s.moved)
+            endHold();
         if (s.mode === "x") {
             /* 端では重くする（それ以上ないことを、指に返す） */
             const edge = (s.i === 0 && dx > 0) || (s.i === last && dx < 0);
@@ -25596,6 +25604,35 @@ function PhotoViewer({ images, index, onClose, actions }) {
         if (!s.pts.has(e.pointerId))
             return;
         s.pts.delete(e.pointerId);
+        /* 長押しのあと離した → 共有シート。iPhone は「指を離した」ときでないと共有シートを出させないので、
+           指なら touchend（このあとに来る）で出す。マウスはここで出す */
+        if (s.hold === "shared" && s.pts.size === 0) {
+            /* touchend のほうが先に来て、もう共有シートを出した */
+            s.hold = null;
+            s.mode = null;
+            s.dx = 0;
+            s.dy = 0;
+            return;
+        }
+        if (s.hold === "on" && s.pts.size === 0) {
+            endHold();
+            s.mode = null;
+            s.dx = 0;
+            s.dy = 0;
+            if (s.scale <= 1.02)
+                apply(true);
+            if (e.pointerType === "mouse")
+                shareNow();
+            else {
+                s.sharePending = true;
+                setTimeout(() => { if (st.current.sharePending) {
+                    st.current.sharePending = false;
+                    shareNow();
+                } }, 350);
+            }
+            return;
+        }
+        endHold();
         if (s.mode === "pinch") {
             if (s.pts.size >= 1) {
                 /* 一本だけ残った → そのまま、ずらす操作へ引き継ぐ */
@@ -25657,6 +25694,7 @@ function PhotoViewer({ images, index, onClose, actions }) {
     };
     const onCancel = (e) => {
         e.stopPropagation();
+        endHold();
         const s = st.current;
         s.pts.delete(e.pointerId);
         if (s.pts.size === 0) {
@@ -25695,7 +25733,28 @@ function PhotoViewer({ images, index, onClose, actions }) {
         el.addEventListener("pointermove", m, { passive: false });
         el.addEventListener("pointerup", u);
         el.addEventListener("pointercancel", c);
+        /* 長押しのあと指を離した → ここ（touchend）で共有シートを出す（iPhone が「指を離した」と認めるイベント） */
+        const te = (e) => {
+            const s = st.current;
+            if (e.touches && e.touches.length)
+                return;
+            if (s.hold === "on") {
+                s.hold = "shared";
+                if (holdTimer.current) {
+                    clearTimeout(holdTimer.current);
+                    holdTimer.current = null;
+                }
+                setHolding(false);
+                shareNow();
+            }
+            else if (s.sharePending) {
+                s.sharePending = false;
+                shareNow();
+            }
+        };
+        el.addEventListener("touchend", te);
         return () => {
+            el.removeEventListener("touchend", te);
             el.removeEventListener("pointerdown", d);
             el.removeEventListener("pointermove", m);
             el.removeEventListener("pointerup", u);
@@ -25731,7 +25790,7 @@ function PhotoViewer({ images, index, onClose, actions }) {
             lockTypes.forEach((t) => el.removeEventListener(t, lock));
         };
     }, []); // eslint-disable-line
-    /* ---- 端末に保存（10.87.0〜。持ち主の指摘「記録に入れた画像を、あらためて端末に保存できない」） ----
+    /* ---- 端末に保存（10.87.0〜。10.88.0〜 は長押しで出す。持ち主の指摘「記録に入れた画像を、あらためて端末に保存できない」） ----
        iPhone / iPad：共有シート（navigator.share に画像のファイルを渡す）→「画像を保存」で写真に入る。
        共有シートを出せない端末（パソコンなど）：ふつうのダウンロード。
        **共有シートは、押したその場で出すこと。** 押してから画像を読みに行くと、iPhone が「押した直後」と見なさず出さないことがある。
@@ -25773,12 +25832,43 @@ function PhotoViewer({ images, index, onClose, actions }) {
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
     };
-    const saveNow = () => {
+    /* ---- 長押しで共有（10.88.0〜。持ち主の指示：保存ボタンではなく長押し） ----
+       指を置いて 0.45 秒、動かさずにいたら「指を離すと共有します」を出し、離したら共有シート。
+       動かした・二本目の指が来た → やめる（払う・つまむと取り合わない） */
+    const [holding, setHolding] = (0, react_1.useState)(false);
+    const holdTimer = (0, react_1.useRef)(null);
+    const startHold = () => {
+        endHold();
+        holdTimer.current = setTimeout(() => {
+            holdTimer.current = null;
+            const s = st.current;
+            if (s.pts.size !== 1 || s.moved || s.mode === "pinch")
+                return;
+            s.hold = "on";
+            setHolding(true);
+            try {
+                if (navigator.vibrate)
+                    navigator.vibrate(10);
+            }
+            catch (e) { /* 震えない端末は素通り */ }
+        }, 450);
+    };
+    const endHold = () => {
+        if (holdTimer.current) {
+            clearTimeout(holdTimer.current);
+            holdTimer.current = null;
+        }
+        if (st.current.hold) {
+            st.current.hold = null;
+            setHolding(false);
+        }
+    };
+    const shareNow = () => {
         const k = st.current.i;
         const ready = filesRef.current[k];
         if (ready && canShareFile(ready)) {
             /* title は渡さないこと（iPhone が余分なテキストまで保存する。バックアップの書き出しと同じ） */
-            navigator.share({ files: [ready] }).catch((e) => { if (!(e && e.name === "AbortError"))
+            navigator.share({ files: [ready] }).catch((e) => { if (!(e && (e.name === "AbortError" || e.name === "NotAllowedError")))
                 download(ready); });
             return;
         }
@@ -25786,7 +25876,7 @@ function PhotoViewer({ images, index, onClose, actions }) {
             if (!f)
                 return;
             if (canShareFile(f))
-                navigator.share({ files: [f] }).catch((e) => { if (!(e && e.name === "AbortError"))
+                navigator.share({ files: [f] }).catch((e) => { if (!(e && (e.name === "AbortError" || e.name === "NotAllowedError")))
                     download(f); });
             else
                 download(f);
@@ -25815,10 +25905,9 @@ function PhotoViewer({ images, index, onClose, actions }) {
                         i + 1,
                         " / ",
                         list.length)),
-                    /* 端末に保存（10.87.0〜）。右上。iPhone では共有シートが出るので「画像を保存」を押す */
-                    react_1.default.createElement("button", { type: "button", onClick: saveNow, "aria-label": "\u7AEF\u672B\u306B\u4FDD\u5B58", className: "ft-pv-save ft-tap" },
-                        react_1.default.createElement(lucide_react_1.Download, { size: 17 }),
-                        "\u4FDD\u5B58")),
+                    null),
+                /* 長押しの合図（10.88.0〜）。指を離すと共有シート */
+                holding ? react_1.default.createElement("div", { className: "ft-pv-hold", "aria-live": "polite" }, react_1.default.createElement(lucide_react_1.Download, { size: 16 }), "\u6307\u3092\u96E2\u3059\u3068\u5171\u6709\u3057\u307E\u3059") : null,
                 /* 下のボタン（9.0.0〜。コレクションの画像の列の「差し替える・削除」）。渡したときだけ */
                 actions && actions.length ? react_1.default.createElement("div", { className: "ft-pv-acts pointer-events-auto" }, actions.map((a) => react_1.default.createElement("button", { key: a.label, type: "button", onClick: a.onTap, className: "ft-tap" + (a.danger ? " danger" : "") }, a.icon || null, a.label))) : null,
                 !(actions && actions.length) && list.length > 1 && (react_1.default.createElement("div", { className: "absolute left-0 right-0 bottom-0 flex items-center justify-center gap-1.5 pointer-events-auto", style: { paddingBottom: "calc(env(safe-area-inset-bottom) + 20px)", paddingTop: 12 } }, list.map((_, k) => (react_1.default.createElement("button", { key: k, type: "button", "aria-label": `${k + 1}枚目`, onClick: () => goto(k), className: "w-6 h-6 flex items-center justify-center" },

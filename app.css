@@ -2117,5 +2117,6 @@ body{overflow-x:clip}
 .ft-sopt2.on .ft-sopt-dirs button:not(.on){background:#fff;box-shadow:inset 0 0 0 1px #DCE3E8}
 .ft-shint{margin:8px 2px 0;font-size:calc(var(--fs-caption) * var(--ft-scale));color:var(--tx-4);line-height:1.5}
 
-/* ===== 10.87.0 拡大窓の「保存」（右上） ===== */
-.ft-pv-save{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;margin-right:4px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:calc(var(--fs-body-sm, 14px) * var(--ft-scale, 1));font-weight:700}
+/* ===== 10.88.0 拡大窓：長押しの合図（10.87.0 の右上の「保存」はやめた） ===== */
+.ft-pv-hold{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 110px);transform:translateX(-50%);display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 16px;border-radius:999px;background:rgba(0,0,0,.62);box-shadow:0 0 0 1px rgba(255,255,255,.18) inset;color:#fff;font-size:calc(var(--fs-body-sm) * var(--ft-scale, 1));font-weight:700;white-space:nowrap;pointer-events:none;animation:ft-pv-hold-in .16s ease-out}
+@keyframes ft-pv-hold-in{from{opacity:0;transform:translate(-50%,6px)}to{opacity:1;transform:translate(-50%,0)}}
