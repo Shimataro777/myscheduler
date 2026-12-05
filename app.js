@@ -33849,10 +33849,17 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
     catch (e) {
         return "list";
     } });
-    const pickView = (v) => { setView(v); setArrange(false); try {
+    const pickView = (v) => { setView(v); setArrange(false); planSel.stop(); try {
         localStorage.setItem("hibi-planview", v);
     }
     catch (e) { /* noop */ } };
+    /* 10.93.0〜 リストの長押しで選ぶモード → まとめて削除（探す・フォルダの中と同じ動き。RecordRow の onLongSelect・SelectBar）。
+       札の id は "pi:" ＋ リストの id（planItemRec） */
+    const planSel = useSelectMode((ids) => patch((p) => ({ ...p, todo: planTodo(p).filter((t) => !ids.includes("pi:" + t.id)) })), true);
+    /* 10.93.0〜 左右のスワイプで リスト ⇄ ガント（フォルダの画面のタブと同じ決まり：横 60px 以上・縦の 1.5 倍以上・0.45 秒以内。
+       左へはらう＝ガント、右へ＝リスト）。並べ替え・選ぶモードのあいだ・画面の左はし（戻る）からは受けない */
+    const [swDir, setSwDir] = (0, react_1.useState)("");
+    const swRef = (0, react_1.useRef)(null);
     const [editItem, setEditItem] = (0, react_1.useState)(null);
     const [just, setJust] = (0, react_1.useState)(() => new Set());
     const justTimers = (0, react_1.useRef)({});
@@ -33891,12 +33898,40 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
     const arrBtn = S.total > 1 && view === "list" ? ce("button", { type: "button", onClick: () => setArrange((v) => !v), className: "ft-plbl-add ft-tap" + (arrange ? " on" : ""), style: arrange ? { background: color.deep, color: "#fff" } : undefined }, arrange ? "完了" : "並べ替え") : null;
     const seg = S.total && !arrange ? ce("div", { className: "ft-scope-seg ft-pview", role: "group", "aria-label": "見え方" }, [["list", "リスト"], ["rail", "ガント"]].map(([k, l]) => ce("button", { key: k, type: "button", onClick: () => pickView(k), "aria-pressed": view === k, className: "ft-tap" + (view === k ? " on" : "") }, l))) : null;
     const openItem = (t) => setEditItem({ t, isNew: false });
-    const todo = ce("div", { className: "ft-ptodo" }, S.total ? ce("div", { className: "ft-ptools" }, seg, ce("span", { className: "flex-1" }), ce("span", { className: "tabular-nums" }, `${S.done}/${S.total}`), arrBtn) : null,
+    const itemRecs = flat.map(planItemRec);
+    const canSwipe = S.total > 0 && !arrange && !planSel.on;
+    const swipeProps = canSwipe ? {
+        onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag]")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
+        onTouchMove: (e) => { if (e.touches.length > 1)
+            swRef.current = null; },
+        onTouchEnd: (e) => {
+            const st = swRef.current;
+            swRef.current = null;
+            if (!st)
+                return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - st.x, dy = t.clientY - st.y;
+            if (Date.now() - st.at > 450 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5)
+                return;
+            const to = dx < 0 ? "rail" : "list";
+            if (to === view)
+                return;
+            setSwDir(dx < 0 ? "l" : "r");
+            pickView(to);
+        },
+    } : {};
+    const selTools = ce("div", { className: "ft-ptools" },
+        ce("button", { type: "button", onClick: () => planSel.setAll(itemRecs), className: "h-9 px-0 rounded-lg fs-body font-bold text-th-900 ft-tap text-left" }, planSel.allOf(itemRecs) ? "選択解除" : "すべて選択"),
+        ce("span", { className: "flex-1" }),
+        ce("button", { type: "button", onMouseDown: (e) => e.preventDefault(), onClick: planSel.stop, className: "h-9 px-2 -mr-2 rounded-lg fs-body font-bold text-th-900 ft-tap" }, "完了"));
+    const todo = ce("div", { className: "ft-ptodo", ...swipeProps }, !S.total ? null : planSel.on ? selTools : ce("div", { className: "ft-ptools" }, seg, ce("span", { className: "flex-1" }), ce("span", { className: "tabular-nums" }, `${S.done}/${S.total}`), arrBtn),
         arrange ? ce(PlanArrange, { plan, color, flat: true, onSave: (list) => patch((p) => ({ ...p, todo: list.map((t) => ({ ...t, sec: "" })), secs: [] })), onDelItem: (id) => { const it = flat.find((x) => x.id === id); askItemDel(`「${(it && it.text) || "（名前なし）"}」を削除しますか`, () => removeTask(id)); } })
-            : view === "rail" ? ce(PlanRail, { plan, color, onOpen: openItem })
+            : view === "rail" ? ce("div", { key: "rail", className: swDir ? "ft-sw-" + swDir : "" }, ce(PlanRail, { plan, color, onOpen: openItem }))
                 /* 1つ＝記録のリストの札（RecordRow）。日付は左の列（日付の無いものは空けて、札の左はしをそろえる） */
-                : ce("div", { className: CARD_LIST + " ft-pitems" }, flat.map((t) => { const r = planItemRec(t); return ce(RecordRow, { key: t.id, r, showDate: !!t.date, leadText: t.date ? undefined : ["", ""], hideFolder: true, onEdit: () => openItem(t), onToggleItem: (rr, itemId) => patch((p) => planToggle(p, itemId === "__due" ? t.id : itemId)) }); })),
-        arrange ? null : ce("button", { type: "button", onClick: () => setEditItem({ t: { id: uid(), text: "", done: false, date: "", sec: "", sub: [] }, isNew: true }), className: "ft-addwk ft-tap ft-padd" }, ce(lucide_react_1.Plus, { size: 16 }), "リストを追加"),
+                : ce("div", { key: "list", className: CARD_LIST + " ft-pitems" + (swDir ? " ft-sw-" + swDir : "") }, flat.map((t, i) => { const r = itemRecs[i]; return ce(RecordRow, { key: t.id, r, showDate: !!t.date, leadText: t.date ? undefined : ["", ""], hideFolder: true, onEdit: () => openItem(t), onToggleItem: (rr, itemId) => patch((p) => planToggle(p, itemId === "__due" ? t.id : itemId)), selectMode: planSel.on, selected: planSel.ids.has(r.id), onSelect: planSel.toggle, onLongSelect: (rr) => planSel.startWith(rr) }); })),
+        planSel.on ? ce("div", { style: { height: 84 } }) : null,
+        ce(SelectBar, { sel: planSel, list: itemRecs }),
+        arrange || planSel.on ? null : ce("button", { type: "button", onClick: () => setEditItem({ t: { id: uid(), text: "", done: false, date: "", sec: "", sub: [] }, isNew: true }), className: "ft-addwk ft-tap ft-padd" }, ce(lucide_react_1.Plus, { size: 16 }), "リストを追加"),
         askItemNode,
         editItem ? ce(PlanItemForm, { key: editItem.t.id, initial: editItem.t, isNew: editItem.isNew, onClose: () => setEditItem(null), onDelete: () => removeTask(editItem.t.id), onSave: (nt) => patch((p) => { const list = planTodo(p); return list.some((x) => x.id === nt.id) ? { ...p, todo: list.map((x) => (x.id === nt.id ? { ...x, ...nt } : x)) } : { ...p, todo: [...planOrdered(p).map((x) => ({ ...x, sec: "" })), { ...nt, sec: "" }], secs: [] }; }) }) : null);
     const ev = planEvents(plan).length ? ce(PlanEvents, { plan, color, patch }) : null;

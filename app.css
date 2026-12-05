@@ -2118,3 +2118,8 @@ body{overflow-x:clip}
 .ft-shint{margin:8px 2px 0;font-size:calc(var(--fs-caption) * var(--ft-scale));color:var(--tx-4);line-height:1.5}
 
 /* 10.90.0：拡大窓の長押しの合図（.ft-pv-hold）はやめた */
+
+/* ===== 10.93.0 左右にはらって切り替えたときの入り（フォルダの格子だけだったのを、計画のタブ・リスト⇄ガントにも） ===== */
+.ft-glist.ft-sw-l,.ft-pitems.ft-sw-l,.ft-ptodo .ft-sw-l{animation:ft-sw-l .22s ease-out}
+.ft-glist.ft-sw-r,.ft-pitems.ft-sw-r,.ft-ptodo .ft-sw-r{animation:ft-sw-r .22s ease-out}
+@media (prefers-reduced-motion:reduce){.ft-glist.ft-sw-l,.ft-glist.ft-sw-r,.ft-pitems.ft-sw-l,.ft-pitems.ft-sw-r,.ft-ptodo .ft-sw-l,.ft-ptodo .ft-sw-r{animation:none}}
