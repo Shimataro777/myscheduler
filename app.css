@@ -2148,3 +2148,6 @@ body{overflow-x:clip}
 .ft-nmrow-ic{width:52px;height:52px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .ft-nmrow .ft-nmrow-in{flex:1;min-width:0;height:52px}
 .ft-ipk-face.none{font-size:calc(var(--fs-label) * var(--ft-scale));font-weight:700}
+
+/* ===== 10.95.0 選ぶモードの段を、ふだんの段の上に重ねる（KeepRow。下の札を動かさない） ===== */
+.ft-keep-over .ft-ptools,.ft-keep-over > div > div{margin-top:0;margin-bottom:0}

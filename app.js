@@ -25275,7 +25275,8 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
                     + (allDone ? "text-neutral-400" : "text-neutral-900") }, recordTitle(r, N))),
             /* 題名の下の1行：種類の名前（その色）・期限・日をまたぐ・くり返し。**切らずに折り返す** */
             hasMeta && react_1.default.createElement("div", { className: "ft-rr-meta" },
-                dueOf(r) ? react_1.default.createElement(DueBadge, { r: r, color: color, onToggle: onToggleItem && !selectMode ? () => onToggleItem(r, "__due") : null }) : null,
+                dueOf(r) ? react_1.default.createElement(DueBadge, { r: r, color: color, onToggle: onToggleItem ? () => { if (!selectMode)
+                    onToggleItem(r, "__due"); } : null }) : null, /* 10.95.0〜 選ぶあいだも「済み」の丸を消さない（見た目を変えない。押しても何もしない） */
                 metaTime && react_1.default.createElement("span", { className: "tabular-nums text-neutral-700 font-bold" }, metaTime),
                 spansDays(r) && react_1.default.createElement("span", { className: "tabular-nums" }, Number(r.date.slice(5, 7)) + "/" + Number(r.date.slice(8, 10)) + "〜" + Number(r.endDate.slice(5, 7)) + "/" + Number(r.endDate.slice(8, 10))),
                 repeated && react_1.default.createElement(lucide_react_1.Repeat, { size: 12, className: "text-neutral-400 shrink-0" })),
@@ -25320,7 +25321,10 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
                     react_1.default.createElement("span", { className: "flex-1 min-w-0" },
                         react_1.default.createElement(CheckRow, { item: it, size: "l", onToggle: () => { if (!selectMode)
                                 onToggleItem(r, it.id); } })),
-                    canMove && !selectMode && (react_1.default.createElement("button", { type: "button", onClick: (e) => { e.stopPropagation(); setMoving(it); }, onPointerDown: (e) => e.stopPropagation(), "aria-label": "\u5225\u306E\u30EA\u30B9\u30C8\u3078\u79FB\u3059", className: "w-9 h-9 shrink-0 flex items-center justify-center rounded-full text-neutral-300 hover:text-th-800 hover:bg-neutral-100 ft-tap ft-tap-icon" },
+                    /* 10.95.0〜 選ぶあいだも消さずに見えなくする（行の幅・進みの線の長さを変えない） */
+                    canMove && (react_1.default.createElement("button", { type: "button", tabIndex: selectMode ? -1 : undefined, style: selectMode ? { visibility: "hidden", pointerEvents: "none" } : undefined, onClick: (e) => { e.stopPropagation(); if (!selectMode)
+                            setMoving(it); }, onPointerDown: (e) => { if (!selectMode)
+                            e.stopPropagation(); }, "aria-label": "\u5225\u306E\u30EA\u30B9\u30C8\u3078\u79FB\u3059", className: "w-9 h-9 shrink-0 flex items-center justify-center rounded-full text-neutral-300 hover:text-th-800 hover:bg-neutral-100 ft-tap ft-tap-icon" },
                         react_1.default.createElement(lucide_react_1.ArrowRightLeft, { size: 15 }))))))),
                 listBody && expanded && (react_1.default.createElement("div", { className: "mt-2 pl-1.5 border-l-2 border-neutral-200" },
                     react_1.default.createElement(LinkedText, { text: r.body, className: "fs-body-sm leading-relaxed text-neutral-600" }),
@@ -25351,7 +25355,7 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
    ============================================================ */
 const ZOOM_MAX = 5;
 const ZOOM_TAP = 2.5;
-/* 10.94.0〜 下に「削除・共有・保存」の帯（iPhone の写真と同じ並び。左＝削除、まん中＝共有、右＝保存）。どの画面の拡大窓も同じ。
+/* 10.94.0〜 下に「削除・共有」の帯（10.95.0〜 保存はやめ、共有は右はし）（iPhone の写真と同じ並び。左＝削除、まん中＝共有、右＝保存）。どの画面の拡大窓も同じ。
    onDelete(番号) を渡したときだけ削除を出す（記録の札の写真は、記録を開いて直す）。「差し替える」はやめた（消して入れ直す） */
 function PhotoViewer({ images, index, onClose, onDelete }) {
     const list = images || [];
@@ -25926,8 +25930,9 @@ function PhotoViewer({ images, index, onClose, onDelete }) {
                 /* 下の帯：削除（渡したときだけ）・共有・保存 */
                 react_1.default.createElement("div", { className: "ft-pv-bar pointer-events-auto" },
                     onDelete ? react_1.default.createElement("button", { type: "button", onClick: () => onDelete(st.current.i), "aria-label": "\u524A\u9664", className: "ft-tap l" }, react_1.default.createElement(lucide_react_1.Trash2, { size: 24 })) : react_1.default.createElement("span", { className: "l" }),
-                    react_1.default.createElement("button", { type: "button", onClick: shareNow, "aria-label": "\u5171\u6709", className: "ft-tap c" }, react_1.default.createElement(lucide_react_1.Upload, { size: 24 })),
-                    react_1.default.createElement("button", { type: "button", onClick: saveFile, "aria-label": "\u4FDD\u5B58", className: "ft-tap r" }, react_1.default.createElement(lucide_react_1.Download, { size: 24 }))),
+                    /* 10.95.0〜 保存はやめた（iPhone では写真アプリへ直接入れられない。共有 →「画像を保存」）。共有は右はし */
+                    react_1.default.createElement("span", { className: "c" }),
+                    react_1.default.createElement("button", { type: "button", onClick: shareNow, "aria-label": "\u5171\u6709", className: "ft-tap r" }, react_1.default.createElement(lucide_react_1.Upload, { size: 24 }))),
                 list.length > 1 && (react_1.default.createElement("div", { className: "absolute left-0 right-0 flex items-center justify-center gap-1.5 pointer-events-auto", style: { bottom: "calc(env(safe-area-inset-bottom) + 70px)", paddingTop: 12 } }, list.map((_, k) => (react_1.default.createElement("button", { key: k, type: "button", "aria-label": `${k + 1}枚目`, onClick: () => goto(k), className: "w-6 h-6 flex items-center justify-center" },
                     react_1.default.createElement("span", { className: "rounded-full block", style: { width: 6, height: 6, background: k === i ? "#FFFFFF" : "rgba(255,255,255,.35)" } })))))),
                 zoomed && (react_1.default.createElement("div", { className: "absolute left-0 right-0 flex justify-center pointer-events-auto", style: { bottom: "calc(env(safe-area-inset-bottom) + 96px)" } },
@@ -26368,16 +26373,24 @@ function SelectButton({ sel, onDark }) {
    ふだん … 左＝件数、右＝並べかえ、そのとなりに「選択」
    えらぶあいだ … 左＝「すべて選択／選択解除」、右＝「完了」
    **アイコンだけにしないこと。** 字のほうが、何が起きるか分かる */
+/* 選ぶモードになっても、下の札の位置が動かないように：ふだんの段（children）を見えないまま残して場所を取り、
+   その上に選ぶモードの段（over）を重ねる（10.95.0〜。持ち主の指示「選択モードにしてもしなくてもカードの位置は変わらない」） */
+function KeepRow({ on, over, children }) {
+    const ce = react_1.default.createElement;
+    return ce("div", { className: "relative" },
+        ce("div", { style: on ? { visibility: "hidden" } : undefined, "aria-hidden": on ? "true" : undefined }, children),
+        on ? ce("div", { className: "absolute inset-0 flex items-center ft-keep-over" }, ce("div", { className: "w-full" }, over)) : null);
+}
 function ListHeadRow({ sel, list, right, sort }) {
     const all = sel && sel.on ? sel.allOf(list || []) : false;
     if (sel && sel.on) {
-        return (react_1.default.createElement("div", { className: "flex items-center gap-2 mb-2" },
+        return (react_1.default.createElement("div", { className: "flex items-center gap-2 mb-2", style: { minHeight: 36 } },
             react_1.default.createElement("button", { type: "button", onClick: () => sel.setAll(list || []), className: "h-9 px-0 rounded-lg fs-body font-bold text-th-900 ft-tap text-left" }, all ? "選択解除" : "すべて選択"),
             react_1.default.createElement("span", { className: "flex-1" }),
             sort,
             react_1.default.createElement("button", { type: "button", onMouseDown: (e) => e.preventDefault(), onClick: sel.stop, className: "h-9 px-2 -mr-2 ml-1 rounded-lg fs-body font-bold text-th-900 ft-tap" }, "\u5B8C\u4E86")));
     }
-    return (react_1.default.createElement("div", { className: "flex items-center gap-1 mb-2" },
+    return (react_1.default.createElement("div", { className: "flex items-center gap-1 mb-2", style: { minHeight: 36 } },
         react_1.default.createElement("p", { className: "fs-label font-bold text-neutral-500 tabular-nums" }, right),
         react_1.default.createElement("span", { className: "flex-1" }),
         sort,
@@ -27237,7 +27250,7 @@ function IconPicker({ value, onChange, fallback, color, baseColor, presets = tru
                     return ce("button", { key: o.key || "auto", type: "button", onClick: () => onColor(o.key), "aria-label": o.label, "aria-pressed": sel, title: o.label, className: "ft-tap ft-tap-icon" + (sel ? " sel" : "") },
                         ce("span", { style: { background: o.fill } }, sel ? ce(lucide_react_1.Check, { size: 15, strokeWidth: 3.2 }) : (o.auto ? "自" : null)));
                 })),
-            ce("p", { className: "fs-caption text-neutral-500 mt-1" }, colorKey ? `${colorOf(colorKey).label}にしています` : "おまかせ：テーマカラー")),
+            null /* 10.95.0〜「〜にしています」の字はやめた（持ち主の指示） */),
         file && ce(CropSheet, { file: file, aspect: 1, title: "絵の位置を決める", onCancel: () => setFile(null), onDone: async (src) => {
                 setBusy(true);
                 const id = "ph_" + uid();
@@ -27532,7 +27545,7 @@ function AddTile({ onClick, label, icon }) {
 }
 /* 計画の札（5.0.0）。**フォルダの札と同じ形**（四角い絵＋名前＋ひとこと）。つぎのステップ・線は出さない。
    目標＝「ステップ 1/5」と「あと154日」。コレクション＝「済み 2/6」 */
-function PlanCard({ plan, records, onOpen, onPin, onMore, pressProps, hitQ, selecting, selected }) {
+function PlanCard({ plan, records, onOpen, onPin, onMore, pressProps, hitQ, selecting, selected, moreEdit }) {
     const p = plan;
     const hits = (0, react_1.useMemo)(() => planHits(p, hitQ), [p, hitQ]);
     const hitWords = hits ? [String(hitQ).trim().toLowerCase()] : null;
@@ -27551,7 +27564,7 @@ function PlanCard({ plan, records, onOpen, onPin, onMore, pressProps, hitQ, sele
             done ? ce("span", { className: "ft-pcard-done", style: { background: c.deep } }, ce(lucide_react_1.Check, { size: 14, strokeWidth: 3.5, className: "thick" })) : null,
             onPin ? ce("span", { className: "ft-fpin" }, ce(PinButton, { on: p.pinned, color: c, selecting, selected, onClick: (e) => { e.stopPropagation(); onPin(p); } })) : null),
         ce("span", { className: "ft-fbody" + (onMore ? " has-more" : "") },
-            onMore ? ce(MoreButton, { onClick: onMore, label: `「${p.name || "（名前なし）"}」の操作`, className: "ft-fmore absolute" }) : null,
+            onMore ? ce(MoreButton, { onClick: onMore, edit: moreEdit, hidden: selecting, label: moreEdit ? `「${p.name || "（名前なし）"}」の名前とアイコン` : `「${p.name || "（名前なし）"}」の操作`, className: "ft-fmore absolute" }) : null,
             ce("span", { className: "ft-fname font-display fs-subhead text-neutral-900" }, p.name ? (hits && hits.name ? ce(HitText, { text: p.name, words: hitWords }) : p.name) : "（名前なし）"),
             ce("span", { className: "ft-fmeta" },
                 ce("span", { className: "fs-label font-bold text-neutral-500 tabular-nums" }, isList ? (collCols(p).some((c) => c.id === "__done") ? `済み ${nDone}/${todo.length}` : `${todo.length}件`) : done ? `${fmtDateShort(p.doneAt)} 達成` : `リスト ${nDone}/${todo.length}`),
@@ -27573,13 +27586,17 @@ function PinButton({ on, onClick, color, selecting, selected }) {
 /* 「…」（10.11.0〜）。札ごと・ひらいた画面ごとの「この1件にできること」（名前とアイコン・達成・削除など）を出す。
    **長押しだけにしないこと。** 長押しは気づけない。押しピンと同じ大きさ・同じ灰で、押しピンの右に置く。
    押しても札はひらかない（pointerdown・click を止める） */
-function MoreButton({ onClick, label = "操作", className = "" }) {
-    return react_1.default.createElement("button", { type: "button", onClick: (e) => { e.stopPropagation(); onClick(e); }, onPointerDown: (e) => e.stopPropagation(), "aria-label": label, "aria-haspopup": "dialog", className: "ft-more w-9 h-9 shrink-0 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + className },
-        react_1.default.createElement(lucide_react_1.Ellipsis, { size: 20 }));
+/* edit（10.95.0〜）：「…」の代わりに鉛筆。計画・フォルダ・コレクションの札では、押すと一回で「名前とアイコン」（削除は長押しの選ぶモードから）。
+   hidden：選ぶモードのあいだ、場所は取ったまま見えなくする（札の中身の位置・大きさを変えないため） */
+function MoreButton({ onClick, label = "操作", className = "", edit, hidden }) {
+    return react_1.default.createElement("button", { type: "button", onClick: (e) => { e.stopPropagation(); if (!hidden)
+            onClick(e); }, onPointerDown: (e) => { if (!hidden)
+            e.stopPropagation(); }, "aria-label": label, "aria-hidden": hidden ? "true" : undefined, tabIndex: hidden ? -1 : undefined, "aria-haspopup": "dialog", className: "ft-more w-9 h-9 shrink-0 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + className, style: hidden ? { visibility: "hidden", pointerEvents: "none" } : undefined },
+        react_1.default.createElement(edit ? lucide_react_1.Pencil : lucide_react_1.Ellipsis, { size: edit ? 17 : 20 }));
 }
 /* 計画の札（7.1.0〜）。**フォルダ・コレクションの札（四角い絵）とは別の形**：横長の1枚。
    左＝絵、まん中＝名前と一言メモ、右＝あと何日（大きな数）、下＝進み具合の線と「ステップ 1/5」。ステップの中身は出さない */
-function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ, selecting, selected }) {
+function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ, selecting, selected, moreEdit }) {
     const p = plan;
     const hits = (0, react_1.useMemo)(() => planHits(p, hitQ), [p, hitQ]);
     const hitWords = hits ? [String(hitQ).trim().toLowerCase()] : null;
@@ -27607,7 +27624,7 @@ function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ, selecting, sel
         todo.length || onMore ? ce("div", { className: "ft-grow-foot" + (todo.length ? "" : " only") },
             todo.length ? ce("span", { className: "ft-grow-bar" }, ce("i", { style: { width: (nDone / todo.length) * 100 + "%", background: c.mid } })) : ce("span", { className: "flex-1" }),
             todo.length ? ce("span", { className: "ft-grow-n tabular-nums" }, `リスト ${nDone}/${todo.length}`) : null,
-            onMore ? ce(MoreButton, { onClick: onMore, label: `「${p.name || "（名前なし）"}」の操作`, className: "ft-grow-more" }) : null) : null,
+            onMore ? ce(MoreButton, { onClick: onMore, edit: moreEdit, hidden: selecting, label: moreEdit ? `「${p.name || "（名前なし）"}」の名前とアイコン` : `「${p.name || "（名前なし）"}」の操作`, className: "ft-grow-more" }) : null) : null,
         hits && ce(PlanHitBox, { plan: p, hits: hits, words: hitWords }));
 }
 function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onChangePlan, onDeletePlan, onAdd, onSelecting, resetSig = 0 }) {
@@ -27659,17 +27676,16 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
             setTab(to);
         },
     };
-    const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => (psel.on ? psel.toggle(p) : onOpenPlan(p)), onPin: onPinPlan, onMore: psel.on ? null : () => setMenu({ plan: p }), pressProps: psel.on ? undefined : press({ plan: p }), hitQ: q.trim() ? q : "", selecting: psel.on, selected: psel.ids.has(p.id) });
+    const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => (psel.on ? psel.toggle(p) : onOpenPlan(p)), onPin: onPinPlan, onMore: () => setEdit({ plan: p }), moreEdit: true, pressProps: psel.on ? undefined : press({ plan: p }), hitQ: q.trim() ? q : "", selecting: psel.on, selected: psel.ids.has(p.id) });
     const list = tab === "done" ? done : live;
     return (ce("div", { className: "pad-fab", ...swipeProps },
         ce(TopChrome, null,
             ce(ScreenHeader, { title: "計画" }),
             ce(ListSearchBar, { value: q, onChange: setQ, placeholder: tab === "done" ? "達成済みの計画を検索" : "計画を検索", right: ce(SortToggle, { value: sort, onChange: onSort }) }),
-            psel.on ? ce("div", { className: "px-4 pb-1 bg-app ft-col ft-ctl" }, ce(ListHeadRow, { sel: psel, list })) :
-            ce("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, ce(PillTabs, { tabs: [
+            ce("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, ce(KeepRow, { on: psel.on, over: ce(ListHeadRow, { sel: psel, list }) }, ce(PillTabs, { tabs: [
                     { key: "live", label: ce(react_1.default.Fragment, null, ce(lucide_react_1.Target, { size: 16 }), "進行中"), count: nLive },
                     { key: "done", label: ce(react_1.default.Fragment, null, ce(lucide_react_1.Check, { size: 16 }), "達成済み"), count: nDone },
-                ], value: tab, onChange: (k) => { setQ(""); setSwDir(""); setTab(k); }, className: "ft-ctl-tabs" }))),
+                ], value: tab, onChange: (k) => { setQ(""); setSwDir(""); setTab(k); }, className: "ft-ctl-tabs" })))),
         ce("div", { key: tab, className: "px-4 pt-1 ft-col ft-glist ft-seq" + (swDir ? " ft-sw-" + swDir : "") },
             /* 10.94.0〜 「新しい計画」の札は、計画がひとつも無いときだけ（あれば右下の＋から。持ち主の指示） */
             tab === "live" && !q.trim() && allGoals.length === 0 ? ce("button", { key: "__add", type: "button", onClick: onAdd, className: "ft-grow-add ft-tap ft-tap-card" }, ce(lucide_react_1.Plus, { size: 18 }), "新しい計画") : null,
@@ -27995,6 +28011,14 @@ function PlanDashboard({ plan, records, plans, onClose, onChange, onDelete, onAd
         return st.length > 0 && st.every(stepDone) ? "done" : "live";
     });
     const color = planColorOf(plan, useTypeColor(PLAN_TYPE));
+    /* 10.95.0〜 計画の色（アイコンの色でえらんだ色）を、この計画の画面のテーマカラーにする（持ち主の指示）。
+       ・--th-*（ボタン・タブ・しるし）をこの画面だけ差し替える（planThemeVars）
+       ・記録の種類の色（リスト・メモなど）も、この画面の中では計画の色にそろえる（ColorContext を重ねる）。予定は予定の種類の色のまま
+       おまかせ（plan.color が空）のときは、ふだんのテーマカラーのまま */
+    const typeMapOuter = react_1.default.useContext(ColorContext) || DEFAULT_TYPE_COLOR;
+    const planTheme = plan.color ? THEMES.find((t) => t.key === plan.color) : null;
+    const planThemeVars = planTheme ? Object.fromEntries(Object.entries(planTheme.vars).map(([k, v]) => ["--th-" + k, v])) : undefined;
+    const typeMapPlan = (0, react_1.useMemo)(() => (planTheme ? Object.fromEntries(Object.keys({ ...DEFAULT_TYPE_COLOR, ...typeMapOuter }).map((k) => [k, planTheme.key])) : typeMapOuter), [planTheme, typeMapOuter]);
     const today = todayStr();
     const planRecords = (0, react_1.useMemo)(() => sortRecords(records.filter((r) => r.planId === plan.id), order), [records, plan.id, order]);
     const pinned = (0, react_1.useMemo)(() => planRecords.filter((r) => r.pinned), [planRecords]);
@@ -28070,11 +28094,11 @@ function PlanDashboard({ plan, records, plans, onClose, onChange, onDelete, onAd
     const swipeStepTab = (dir) => { if (steps.length > 0)
         setStepTab(dir > 0 ? "done" : "live"); };
     const { areaRef: stepSwipeRef } = useSwipePages(() => swipeStepTab(-1), () => swipeStepTab(1), { edgeGuard: 48 });
-    return (react_1.default.createElement(OverlayScreen, { from: "right", closing: closing },
+    return (react_1.default.createElement(ColorContext.Provider, { value: typeMapPlan }, react_1.default.createElement(OverlayScreen, { from: "right", closing: closing },
         /* **下地は bg-app（白）に戻したこと（2.19.0〜）。ほかの画面と同じ。**
            2.18.0〜2.18.3 は薄い灰（bg-canvas）にしていたが、画面ぜんたいが暗く沈んで見えた。
            札の境目は、札そのものの細いふち（card-soft）で足りる。**この画面だけ灰に戻さないこと** */
-        react_1.default.createElement("div", { ref: screenRef, className: "absolute inset-0 bg-app flex flex-col" },
+        react_1.default.createElement("div", { ref: screenRef, className: "absolute inset-0 bg-app flex flex-col", style: planThemeVars },
             react_1.default.createElement("div", { ref: stripRef, "data-ft-edge": "", className: "absolute left-0 bottom-0 w-9 z-10", style: { touchAction: "none", top: "calc(env(safe-area-inset-top) + 71px)" } }),
             /* 右上の「…」（10.17.0〜）：名前とアイコン・削除だけ。達成は名前の右のボタン、取り消しは「達成しました」の札（ここに重ねない）。
                計画⇄コレクションの切り替えは、やめた */
@@ -28091,7 +28115,7 @@ function PlanDashboard({ plan, records, plans, onClose, onChange, onDelete, onAd
                             react_1.default.createElement("span", { className: "block fs-subhead font-bold", style: { color: color.deep } }, "達成しました"),
                             react_1.default.createElement("span", { className: "block fs-body-sm text-neutral-500" }, fmtDate(plan.doneAt))),
                         react_1.default.createElement("button", { type: "button", onClick: () => onChange({ ...plan, doneAt: "", updatedAt: new Date().toISOString() }), className: "ft-pundo ft-tap", style: { color: color.deep } }, react_1.default.createElement(lucide_react_1.RotateCcw, { size: 15 }), "取り消す")))),
-                react_1.default.createElement(PlanBody, { plan: plan, records: records, color: color, onChange: onChange, onEditRecord: onEditRecord, onToggleItem: onToggleItem, onPin: onPin, onAdd: (k) => onAddRecord(plan, k), onDone: () => setDoneAsk(true) })),
+                react_1.default.createElement(PlanBody, { plan: plan, records: records, color: color, onChange: onChange, onEditRecord: onEditRecord, onToggleItem: onToggleItem, onPin: onPin, onAdd: (k) => onAddRecord(plan, k), onDone: () => setDoneAsk(true), onEditIcon: () => setSettingsOpen(true) })),
             react_1.default.createElement(SelectBar, { sel: sel, list: planRecords }),
             false && !sel.on && react_1.default.createElement("button", { type: "button", onClick: () => setAddOpen(true), "aria-label": "\u8FFD\u52A0", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center card-soft ft-tap ft-fab", style: { zIndex: 40, bottom: "calc(env(safe-area-inset-bottom) + 24px)" } },
                 react_1.default.createElement(lucide_react_1.Plus, { size: 26 })),
@@ -28128,7 +28152,7 @@ function PlanDashboard({ plan, records, plans, onClose, onChange, onDelete, onAd
                         react_1.default.createElement("button", { type: "button", onClick: () => closeCelebrate(), className: BTN_PRIMARY + " btn-h-lg px-8 fs-subhead" }, "\u9589\u3058\u308B"))))),
             settingsOpen && (react_1.default.createElement(PlanSettingsSheet, { plan: plan, onCancel: () => setSettingsOpen(false), onSave: (v) => { onChange({ ...v, updatedAt: new Date().toISOString() }); setSettingsOpen(false); } })),
             doneAsk && (react_1.default.createElement(ConfirmDialog, { title: "達成しましたか", body: "計画は、一覧の下の「達成済み」へ移り、いつでも見返せます。", confirmLabel: "\u3084\u308A\u9042\u3052\u305F", onCancel: () => setDoneAsk(false), onConfirm: () => { setDoneAsk(false); onChange({ ...plan, doneAt: todayStr(), updatedAt: new Date().toISOString() }); setCelebrate(true); } })),
-            delOpen && (react_1.default.createElement(ConfirmDialog, { title: plan.kind === "list" ? "このコレクションを削除しますか" : "この計画を削除しますか", body: "\u8A18\u9332\u305D\u306E\u3082\u306E\u306F\u6B8B\u308A\u307E\u3059", onCancel: () => setDelOpen(false), onConfirm: () => { setDelOpen(false); onDelete(plan.id); } })))));
+            delOpen && (react_1.default.createElement(ConfirmDialog, { title: plan.kind === "list" ? "このコレクションを削除しますか" : "この計画を削除しますか", body: "\u8A18\u9332\u305D\u306E\u3082\u306E\u306F\u6B8B\u308A\u307E\u3059", onCancel: () => setDelOpen(false), onConfirm: () => { setDelOpen(false); onDelete(plan.id); } }))))));
 }
 /* ============================================================
    フォルダ
@@ -28489,9 +28513,8 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
             react_1.default.createElement(ScreenHeader, { title: "\u30D5\u30A9\u30EB\u30C0" }),
             react_1.default.createElement(ListSearchBar, { value: q, onChange: setQ, placeholder: kind === "coll" ? "コレクションを検索" : "フォルダを検索", right: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(DensityButton, { value: dens, onChange: setDens }), react_1.default.createElement(SortToggle, { value: sort, onChange: onSort, options: FOLDER_SORT_OPTIONS })) }),
             /* フォルダとコレクションは別のもの（5.2.0〜）。上のタブで切り替える。右下の＋と、いちばん前の＋の札は、見ているほうを作る */
-            gsel.on ? react_1.default.createElement("div", { className: "px-4 pb-1 bg-app ft-col ft-ctl" }, react_1.default.createElement(ListHeadRow, { sel: gsel, list: sorted })) :
-            react_1.default.createElement("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, react_1.default.createElement(PillTabs, { tabs: [{ key: "folder", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.Folder, { size: 16 }), "フォルダ"), count: folders.length }, { key: "coll", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.ListTodo, { size: 16 }), "コレクション"), count: nColl }], value: kind, onChange: (k) => { setQ(""); if (onKind)
-                    onKind(k); }, className: "ft-ctl-tabs" }))),
+            react_1.default.createElement("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, react_1.default.createElement(KeepRow, { on: gsel.on, over: react_1.default.createElement(ListHeadRow, { sel: gsel, list: sorted }) }, react_1.default.createElement(PillTabs, { tabs: [{ key: "folder", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.Folder, { size: 16 }), "フォルダ"), count: folders.length }, { key: "coll", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.ListTodo, { size: 16 }), "コレクション"), count: nColl }], value: kind, onChange: (k) => { setQ(""); if (onKind)
+                    onKind(k); }, className: "ft-ctl-tabs" })))),
         /* **2列のカード（2.11.25〜）。** 絵を主役にして、文字は下にまとめる。
            並べ方・大きさは GLOBAL_CSS の .ft-fgrid / .ft-fcard にある。
            **space-y-* を付けないこと。** グリッドの中では子の上に余白が付いて、段がずれる */
@@ -28501,7 +28524,7 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
             q.trim() ? null : react_1.default.createElement(AddTile, { key: "__add", onClick: onAdd, label: kind === "coll" ? "新しいコレクション" : "新しいフォルダ", icon: kind === "coll" ? lucide_react_1.ListTodo : lucide_react_1.Folder }),
             sorted.map((f) => {
                 if (Array.isArray(f.todo))
-                    return react_1.default.createElement(PlanCard, { key: f.id, plan: f, records: records, onOpen: () => (gsel.on ? gsel.toggle(f) : onOpenPlan(f)), onPin: onPinPlan, onMore: gsel.on ? null : () => setPm({ plan: f }), pressProps: gsel.on ? undefined : ppress({ plan: f }), selecting: gsel.on, selected: gsel.ids.has(f.id) });
+                    return react_1.default.createElement(PlanCard, { key: f.id, plan: f, records: records, onOpen: () => (gsel.on ? gsel.toggle(f) : onOpenPlan(f)), onPin: onPinPlan, onMore: () => setPe({ plan: f }), moreEdit: true, pressProps: gsel.on ? undefined : ppress({ plan: f }), selecting: gsel.on, selected: gsel.ids.has(f.id) });
                 const myc = fc;
                 const n = counts.get(f.id) || 0;
                 const art = f.icon && ICON_ART[f.icon];
@@ -28512,8 +28535,9 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
                         /* 固定は絵の右上に重ねる。押しても札はひらかない（PinButton が pointerdown を止めている） */
                         react_1.default.createElement("span", { className: "ft-fpin" },
                             react_1.default.createElement(PinButton, { on: f.pinned, selecting: gsel.on, selected: gsel.ids.has(f.id), color: myc, onClick: (e) => { e.stopPropagation(); onPin(f); } }))),
-                    react_1.default.createElement("span", { className: "ft-fbody" + (gsel.on ? "" : " has-more") },
-                        gsel.on ? null : react_1.default.createElement(MoreButton, { onClick: () => setMenu(f), label: `「${f.name || "（名前なし）"}」の操作`, className: "ft-fmore absolute" }),
+                    react_1.default.createElement("span", { className: "ft-fbody has-more" },
+                        /* 10.95.0〜 鉛筆＝一回で「名前とアイコン」。削除は長押しの選ぶモードから。選ぶあいだも場所は取ったまま（見えなくする） */
+                        react_1.default.createElement(MoreButton, { onClick: () => setEdit(f), edit: true, hidden: gsel.on, label: `「${f.name || "（名前なし）"}」の名前とアイコン`, className: "ft-fmore absolute" }),
                         react_1.default.createElement("span", { className: "ft-fname font-display fs-subhead text-neutral-900" }, f.name || "（名前なし）"),
                         react_1.default.createElement("span", { className: "ft-fmeta" },
                             react_1.default.createElement("span", { className: "fs-label font-bold text-neutral-500 tabular-nums" },
@@ -33720,9 +33744,11 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
         const hhmm = (n) => `${String(Math.floor((n % 1440) / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
         const before = mins(rec.time), after = mins(rec.endTime), now = mins(v);
         const span = (before !== null && after !== null && after >= before) ? after - before : 60;
-        set({ time: v, endTime: now === null ? rec.endTime : hhmm(now + span) });
+        set({ time: v, endTime: now === null ? rec.endTime : hhmm(now + span), ...(rec.date ? {} : { date: todayStr() }) });
     };
-    /* 日付を決めずに置けるのが、記録のリストとの違い（いつでもやるもの）。日付が無いあいだは、時刻・終了はうすくして押せない */
+    /* 日付を決めずに置けるのが、記録のリストとの違い（いつでもやるもの）。
+       10.95.0〜 日付が無くても、終日・時刻・終了はうすくせず押せる（前は「締め切りにする」を入れないと押せないように見えた。持ち主の指摘）。
+       日付の無いまま時刻・終了・終日を決めたら、開始日を入れる（終了日を決めたら同じ日、ほかは今日） */
     const noDate = !rec.date;
     const allDay = isAllDay(rec);
     const summary = noDate ? "日付なし" : checklistWhenSummary({ ...rec, type: "checklist", repeat: { freq: "none", days: [], until: "" } });
@@ -33745,15 +33771,15 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
                 ce("input", { value: rec.text, onChange: (e) => set({ text: e.target.value }), placeholder: "タイトル", autoFocus: !!isNew, className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } }),
                 ce(WhenCollapse, { summary, open: whenOpen, onToggle: () => setWhenOpen((v) => !v) },
                     ce(RowCard, { className: "mb-3" },
-                        ce(SheetRow, { label: "終日" }, ce("span", { className: dim(noDate) }, ce(Switch, { on: allDay, label: "終日", onChange: (v) => (v ? set({ time: null, endTime: "" }) : setStart("09:00")) }))),
+                        ce(SheetRow, { label: "終日" }, ce(Switch, { on: !noDate && allDay, label: "終日", onChange: (v) => (v ? set({ time: null, endTime: "", ...(rec.date ? {} : { date: todayStr() }) }) : setStart("09:00")) })),
                         ce(SheetRow, { label: "開始" },
                             ce("span", { className: "flex items-center gap-2" },
                                 ce(DateInput, { pill: true, allowEmpty: true, placeholder: "日付なし", value: rec.date, onChange: (e) => { const v = e.target.value; set(v ? { date: v, ...(rec.endDate && rec.endDate < v ? { endDate: v } : {}) } : { date: "", time: null, endDate: "", endTime: "", byDue: false }); } }),
-                                ce("span", { className: dim(noDate || allDay) }, ce(TimeInput, { pill: true, value: rec.time, placeholder: "時刻", onChange: (v) => setStart(v) })))),
+                                ce("span", { className: dim(!noDate && allDay) }, ce(TimeInput, { pill: true, value: rec.time, placeholder: "時刻", onChange: (v) => setStart(v) })))),
                         ce(SheetRow, { label: "終了", last: true },
-                            ce("span", { className: "flex items-center gap-2 " + dim(noDate) },
-                                ce(DateInput, { pill: true, value: rec.endDate || rec.date, placeholder: "日付なし", onChange: (e) => set({ endDate: e.target.value }) }),
-                                ce("span", { className: dim(allDay) }, ce(TimeInput, { pill: true, value: rec.endTime, placeholder: "時刻", onChange: (v) => set({ endTime: v }) }))))),
+                            ce("span", { className: "flex items-center gap-2" },
+                                ce(DateInput, { pill: true, allowEmpty: true, value: rec.endDate || rec.date, placeholder: "日付なし", onChange: (e) => { const v = e.target.value; set(rec.date ? { endDate: v } : { endDate: v, date: v }); } }),
+                                ce("span", { className: dim(!noDate && allDay) }, ce(TimeInput, { pill: true, value: rec.endTime, placeholder: "時刻", onChange: (v) => set({ endTime: v, ...(rec.date ? {} : { date: todayStr() }) }) }))))),
                     ce(RowCard, { className: "mb-3" },
                         ce(SheetRow, { label: "終了日を締め切りにする", last: true, help: "「この日までにやる」になります。Today には締め切りの日に出ます。" },
                             ce(Switch, { on: !!rec.byDue, label: "終了日を締め切りにする", onChange: (v) => set(v ? { byDue: true, date: rec.date || todayStr(), endDate: rec.endDate || rec.date || todayStr() } : { byDue: false }) })))),
@@ -33887,7 +33913,7 @@ function HeroName({ value, onSave, label = "コレクションの名前" }) {
         else if (t !== value)
             onSave(t); }, placeholder: "名前", label, className: "ft-phero-name ft-phero-edit font-display" });
 }
-function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, onPin, onDone }) {
+function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, onPin, onDone, onEditIcon }) {
     const S = planSummary(plan, records);
     const wide = useWideLand();
     const ce = react_1.default.createElement;
@@ -33929,8 +33955,9 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
     const linked = S.recs.length ? ce("div", { className: "ft-pblock" }, ce("div", { className: "ft-plbl" }, ce("span", null, "関連する記録"), ce("i", null)), ce("div", { className: "ft-precs" }, S.recs.map((r) => ce(RecordRow, { key: r.id, r: r, onEdit: onEditRecord, onToggleItem: onToggleItem, onPin: onPin, showDate: true })))) : null;
     const art = plan.icon && ICON_ART[plan.icon];
     /* 名前とアイコン（10.17.0〜）：見せるだけ。変えるのは右上の「…」から（下から紙が出るので、押せる鉛筆を名前に付けない） */
+    /* 10.95.0〜 アイコンを押すと「名前とアイコン」（アイコンと色をえらぶ紙）。名前はその右で、押してその場で直す */
     const hero = ce("div", { className: "ft-phero" },
-        ce("span", { className: "ft-phero-ic", style: { background: art ? iconBgOf(color) : color.soft, color: color.deep, borderColor: color.line } },
+        ce(onEditIcon ? "button" : "span", { ...(onEditIcon ? { type: "button", onClick: onEditIcon, "aria-label": "アイコンと色を変更" } : {}), className: "ft-phero-ic" + (onEditIcon ? " ft-tap" : ""), style: { background: art ? iconBgOf(color) : color.soft, color: color.deep, borderColor: color.line } },
             ce(ItemIcon, { icon: plan.icon, size: 28, fallback: ce(isList ? lucide_react_1.ListTodo : lucide_react_1.Target, { size: 28 }), color: color })),
         /* 10.79.0〜 コレクションの名前は、押すとその場で直せる（字の欄）。空のまま離れたら元の名前に戻す */
         /* 10.94.0〜 計画（ゴール）の名前も、押すとその場で直せる（コレクションと同じ） */
@@ -33981,7 +34008,7 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
         ce("button", { type: "button", onClick: () => planSel.setAll(itemRecs), className: "h-9 px-0 rounded-lg fs-body font-bold text-th-900 ft-tap text-left" }, planSel.allOf(itemRecs) ? "選択解除" : "すべて選択"),
         ce("span", { className: "flex-1" }),
         ce("button", { type: "button", onMouseDown: (e) => e.preventDefault(), onClick: planSel.stop, className: "h-9 px-2 -mr-2 rounded-lg fs-body font-bold text-th-900 ft-tap" }, "完了"));
-    const todo = ce("div", { className: "ft-ptodo", ...swipeProps }, !S.total ? null : planSel.on ? selTools : ce("div", { className: "ft-ptools" }, seg, ce("span", { className: "flex-1" }), ce("span", { className: "tabular-nums" }, `${S.done}/${S.total}`), arrBtn),
+    const todo = ce("div", { className: "ft-ptodo", ...swipeProps }, !S.total ? null : ce(KeepRow, { on: planSel.on, over: selTools }, ce("div", { className: "ft-ptools" }, seg, ce("span", { className: "flex-1" }), ce("span", { className: "tabular-nums" }, `${S.done}/${S.total}`), arrBtn)),
         arrange ? ce(PlanArrange, { plan, color, flat: true, onSave: (list) => patch((p) => ({ ...p, todo: list.map((t) => ({ ...t, sec: "" })), secs: [] })), onDelItem: (id) => { const it = flat.find((x) => x.id === id); askItemDel(`「${(it && it.text) || "（名前なし）"}」を削除しますか`, () => removeTask(id)); } })
             : view === "rail" ? ce("div", { key: "rail", className: swDir ? "ft-sw-" + swDir : "" }, ce(PlanRail, { plan, color, onOpen: openItem }))
                 /* 1つ＝記録のリストの札（RecordRow）。日付は左の列（日付の無いものは空けて、札の左はしをそろえる） */
