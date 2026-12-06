@@ -2151,3 +2151,28 @@ body{overflow-x:clip}
 
 /* ===== 10.95.0 選ぶモードの段を、ふだんの段の上に重ねる（KeepRow。下の札を動かさない） ===== */
 .ft-keep-over .ft-ptools,.ft-keep-over > div > div{margin-top:0;margin-bottom:0}
+
+/* ===== 10.96.0 コレクション：払って ギャラリー ⇄ 表 のときの入り ===== */
+.ft-cbody.ft-sw-l{animation:ft-sw-l .22s ease-out}
+.ft-cbody.ft-sw-r{animation:ft-sw-r .22s ease-out}
+@media (prefers-reduced-motion:reduce){.ft-cbody.ft-sw-l,.ft-cbody.ft-sw-r{animation:none}}
+
+/* ===== 10.97.0 札のピン・鉛筆の大きさ（持ち主の指示：札の大きさに合わせて小さく。ただし押しやすさは残す） =====
+   見える丸（--cb）と絵（--ci）だけを札の大きさで小さくし、押せる広さは ::after で 36〜40px に広げておく（見た目より広く押せる）。
+   **transform: scale で縮めないこと**（押せる広さまで縮む）。JS の中の CSS（あとから読まれる）に勝つよう .ft-root を前に付けている
+   2列（ふつう）30px／3列 26px／4列以上 22px。計画の横長の札は 30px */
+.ft-root .ft-fgrid{--cb:30px;--ci:16px;--chit:40px}
+.ft-root .ft-fgrid.dens1{--cb:26px;--ci:14px;--chit:38px}
+.ft-root .ft-fgrid.dens2{--cb:22px;--ci:12px;--chit:34px}
+.ft-root .ft-grow{--cb:30px;--ci:16px;--chit:40px}
+.ft-root .ft-fgrid .ft-cardbtn,.ft-root .ft-grow .ft-cardbtn{width:var(--cb);height:var(--cb);position:relative}
+.ft-root .ft-fgrid .ft-fbody > .ft-fmore{position:absolute}
+.ft-root .ft-fgrid .ft-cardbtn svg,.ft-root .ft-grow .ft-cardbtn svg{width:var(--ci);height:var(--ci)}
+.ft-root .ft-fgrid .ft-cardbtn::after,.ft-root .ft-grow .ft-cardbtn::after{content:"";position:absolute;inset:calc((var(--cb) - var(--chit)) / 2);border-radius:999px}
+.ft-root .ft-fgrid .ft-selmark i,.ft-root .ft-grow .ft-selmark i{width:calc(var(--cb) - 6px);height:calc(var(--cb) - 6px)}
+.ft-root .ft-fgrid .ft-selmark i svg,.ft-root .ft-grow .ft-selmark i svg{width:calc(var(--ci) - 3px);height:calc(var(--ci) - 3px)}
+.ft-root .ft-fgrid .ft-fpin,.ft-root .ft-fgrid.dens1 .ft-fpin,.ft-root .ft-fgrid.dens2 .ft-fpin{transform:none;top:6px;right:6px}
+.ft-root .ft-fgrid.dens2 .ft-fpin{top:4px;right:4px}
+.ft-root .ft-fgrid .ft-fbody > .ft-fmore,.ft-root .ft-fgrid.dens1 .ft-fbody > .ft-fmore,.ft-root .ft-fgrid.dens2 .ft-fbody > .ft-fmore{transform:none;top:2px;right:0}
+.ft-root .ft-fgrid .ft-fbody.has-more,.ft-root .ft-fgrid.dens1 .ft-fbody.has-more,.ft-root .ft-fgrid.dens2 .ft-fbody.has-more{padding-right:calc(var(--cb) + 4px)}
+.ft-root .ft-grow .ft-grow-foot .ft-grow-more{margin:-4px -2px -4px 4px}

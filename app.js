@@ -27577,9 +27577,9 @@ function PinButton({ on, onClick, color, selecting, selected }) {
     const c = color || { soft: "var(--th-100)", deep: "var(--th-900)" };
     /* 10.94.0〜 計画・フォルダ・コレクションの札を長押しして選ぶモードのあいだは、ピンの場所にチェックの丸（押すと札ごと選ぶ・外す） */
     if (selecting)
-        return react_1.default.createElement("span", { className: "w-9 h-9 shrink-0 flex items-center justify-center ft-selmark" + (selected ? " on" : ""), "aria-hidden": "true" },
+        return react_1.default.createElement("span", { className: "w-9 h-9 shrink-0 flex items-center justify-center ft-selmark ft-cardbtn" + (selected ? " on" : ""), "aria-hidden": "true" },
             react_1.default.createElement("i", { style: selected ? { background: c.deep, borderColor: c.deep } : undefined }, selected ? react_1.default.createElement(lucide_react_1.Check, { size: 14, strokeWidth: 3.5, className: "thick" }) : null));
-    return (react_1.default.createElement("button", { type: "button", onClick: onClick, onPointerDown: (e) => e.stopPropagation(), "aria-label": on ? "固定を解除" : "上に固定", "aria-pressed": !!on, className: "w-9 h-9 shrink-0 flex items-center justify-center rounded-full ft-tap ft-tap-icon", style: on ? { background: c.soft, color: c.deep } : { background: "#F3F3F5", color: "#9A9AA0" } },
+    return (react_1.default.createElement("button", { type: "button", onClick: onClick, onPointerDown: (e) => e.stopPropagation(), "aria-label": on ? "固定を解除" : "上に固定", "aria-pressed": !!on, className: "w-9 h-9 shrink-0 flex items-center justify-center rounded-full ft-tap ft-tap-icon ft-cardbtn", style: on ? { background: c.soft, color: c.deep } : { background: "#F3F3F5", color: "#9A9AA0" } },
         react_1.default.createElement("span", { key: on ? "on" : "off", className: "flex " + (on ? "ft-mark" : "") },
             react_1.default.createElement(lucide_react_1.Pin, { size: 19, fill: on ? "currentColor" : "none" }))));
 }
@@ -27591,7 +27591,7 @@ function PinButton({ on, onClick, color, selecting, selected }) {
 function MoreButton({ onClick, label = "操作", className = "", edit, hidden }) {
     return react_1.default.createElement("button", { type: "button", onClick: (e) => { e.stopPropagation(); if (!hidden)
             onClick(e); }, onPointerDown: (e) => { if (!hidden)
-            e.stopPropagation(); }, "aria-label": label, "aria-hidden": hidden ? "true" : undefined, tabIndex: hidden ? -1 : undefined, "aria-haspopup": "dialog", className: "ft-more w-9 h-9 shrink-0 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + className, style: hidden ? { visibility: "hidden", pointerEvents: "none" } : undefined },
+            e.stopPropagation(); }, "aria-label": label, "aria-hidden": hidden ? "true" : undefined, tabIndex: hidden ? -1 : undefined, "aria-haspopup": "dialog", className: "ft-more ft-cardbtn w-9 h-9 shrink-0 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + className, style: hidden ? { visibility: "hidden", pointerEvents: "none" } : undefined },
         react_1.default.createElement(edit ? lucide_react_1.Pencil : lucide_react_1.Ellipsis, { size: edit ? 17 : 20 }));
 }
 /* 計画の札（7.1.0〜）。**フォルダ・コレクションの札（四角い絵）とは別の形**：横長の1枚。
@@ -33466,9 +33466,42 @@ function CollTable({ plan, color, patch }) {
     const view = plan.view === "table" ? "table" : "gallery";
     const GridI = (props) => ce("svg", { width: props.size, height: props.size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, ce("rect", { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }), ce("rect", { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }), ce("rect", { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }), ce("rect", { x: 14, y: 14, width: 7, height: 7, rx: 1.5 }));
     const TblI = (props) => ce("svg", { width: props.size, height: props.size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, ce("rect", { x: 3, y: 3, width: 18, height: 18, rx: 2 }), ce("path", { d: "M3 9h18M3 15h18M9 3v18" }));
+    /* 見え方の切り替え。10.94.0 でギャラリーを既定にしたとき、保存の向きを直し忘れ、表をえらべなくなっていた（10.96.0 で直した）。
+       **既定（ギャラリー）は view を持たない・表のときだけ view: "table"** */
+    const setCView = (k) => patch((p) => ({ ...p, view: k === "table" ? "table" : undefined }));
+    /* 10.96.0〜 左右に払って ギャラリー ⇄ 表（左へ＝表、右へ＝ギャラリー。並びのボタンと同じ向き）。
+       表が横にすべるとき（iPhone 縦の表）は、すべり切った端から払ったときだけ切り替える（表を横に見るのと取り合わない）。
+       hook を使わず、はじめの位置は要素に持たせる（この関数は早く return する道があるため） */
+    const cSwipe = {
+        onTouchStart: (e) => {
+            const t = e.touches[0];
+            const sc = e.target.closest && e.target.closest(".ft-ptbl, .ft-ctbl-wrap");
+            e.currentTarget.__sw = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[contenteditable],[data-ft-drag],.ft-ctbl-grip")) ? { x: t.clientX, y: t.clientY, at: Date.now(), atL: !sc || sc.scrollLeft <= 1, atR: !sc || sc.scrollLeft >= sc.scrollWidth - sc.clientWidth - 1 } : null;
+        },
+        onTouchMove: (e) => { if (e.touches.length > 1)
+            e.currentTarget.__sw = null; },
+        onTouchEnd: (e) => {
+            const el = e.currentTarget, st = el.__sw;
+            el.__sw = null;
+            if (!st)
+                return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - st.x, dy = t.clientY - st.y;
+            if (Date.now() - st.at > 450 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5)
+                return;
+            const to = dx < 0 ? "table" : "gallery";
+            if (to === view || (dx < 0 && !st.atR) || (dx > 0 && !st.atL))
+                return;
+            el.classList.remove("ft-sw-l", "ft-sw-r");
+            void el.offsetWidth;
+            el.classList.add(dx < 0 ? "ft-sw-l" : "ft-sw-r");
+            setTimeout(() => el.classList.remove("ft-sw-l", "ft-sw-r"), 260);
+            setCView(to);
+        },
+    };
     const tools = ce("div", { className: "ft-ctools2" },
         ce("div", { className: "ft-ctools" },
-            ce("div", { className: "ft-scope-seg ft-cview", role: "radiogroup", "aria-label": "見え方" }, [["gallery", GridI, "ギャラリー"], ["table", TblI, "表"]].map(([k, I, l]) => ce("button", { key: k, type: "button", role: "radio", "aria-checked": view === k, onClick: () => patch((p) => ({ ...p, view: k === "table" ? undefined : k })), className: "ft-tap" + (view === k ? " on" : "") }, ce(I, { size: 15 }), l))),
+            ce("div", { className: "ft-scope-seg ft-cview", role: "radiogroup", "aria-label": "見え方" }, [["gallery", GridI, "ギャラリー"], ["table", TblI, "表"]].map(([k, I, l]) => ce("button", { key: k, type: "button", role: "radio", "aria-checked": view === k, onClick: () => setCView(k), className: "ft-tap" + (view === k ? " on" : "") }, ce(I, { size: 15 }), l))),
             ce("span", { className: "flex-1" }),
             ce("button", { type: "button", onClick: () => { sortOrig.current = { sort: plan.sort || null }; setSortOpen(true); }, className: "ft-plbl-add ft-tap", style: sort ? { background: color.soft, color: color.deep } : undefined }, ce(lucide_react_1.ArrowRightLeft, { size: 13, style: { transform: "rotate(90deg)" } }), sortCol ? `${sortCol.name} ${sort.dir === "asc" ? "▲" : "▼"}` : "並び替え"),
             ce("button", { type: "button", onClick: () => openCol(null), className: "ft-plbl-add ft-tap" }, ce(lucide_react_1.SlidersHorizontal, { size: 13 }), "列")),
@@ -33613,7 +33646,7 @@ function CollTable({ plan, color, patch }) {
             setFrozen(null); } },
         ce(TextArea, { bare: true, value: plan.memo || "", onChange: (e) => patch((p) => ({ ...p, memo: e.target.value })), minRows: 1, rows: 1, placeholder: "メモ", className: "ft-cmemo" }),
         ce(CollAddBox, { color: color, onAdd: add, placeholder: "書いて Enter で追加" }),
-        tools, body,
+        tools, ce("div", { className: "ft-cbody", ...cSwipe }, body),
         /* 行の紙（7.9.0〜）：下は「キャンセル・削除・保存」。直したものはその場で入るが、キャンセル（✕・外を押す も同じ）なら、
            この紙で開いた行を、開いたときの中身へ戻す（前後の行へ移って直したぶんも） */
         openRow ? ce(SheetDialog, { title: openRow.text || "（名前なし）", confirmLabel: "保存",
