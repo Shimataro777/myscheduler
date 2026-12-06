@@ -2123,3 +2123,28 @@ body{overflow-x:clip}
 .ft-glist.ft-sw-l,.ft-pitems.ft-sw-l,.ft-ptodo .ft-sw-l{animation:ft-sw-l .22s ease-out}
 .ft-glist.ft-sw-r,.ft-pitems.ft-sw-r,.ft-ptodo .ft-sw-r{animation:ft-sw-r .22s ease-out}
 @media (prefers-reduced-motion:reduce){.ft-glist.ft-sw-l,.ft-glist.ft-sw-r,.ft-pitems.ft-sw-l,.ft-pitems.ft-sw-r,.ft-ptodo .ft-sw-l,.ft-ptodo .ft-sw-r{animation:none}}
+
+/* ===== 10.94.0 拡大窓の下の帯（左＝削除・まん中＝共有・右＝保存。iPhone の写真と同じ並び） ===== */
+.ft-pv-bar{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;padding:8px 18px calc(env(safe-area-inset-bottom) + 10px);background:rgba(28,28,30,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.ft-pv-bar button,.ft-pv-bar span{width:52px;height:52px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:#fff}
+.ft-pv-bar .l{justify-self:start}.ft-pv-bar .c{justify-self:center}.ft-pv-bar .r{justify-self:end}
+
+/* ===== 10.94.0 選ぶモードの下の帯（左に件数、右に絵＋字のボタン） ===== */
+.ft-selbar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #E5E7EB;padding:6px 12px calc(env(safe-area-inset-bottom) + 6px)}
+.ft-selbar-in{max-width:40rem;margin:0 auto;display:flex;align-items:center;gap:4px}
+.ft-selbar-n{padding-left:6px;font-size:calc(var(--fs-body-sm) * var(--ft-scale));font-weight:700;color:var(--tx-2, #3F3F46)}
+.ft-selbar-b{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:76px;min-height:54px;padding:4px 8px;border-radius:12px;color:var(--th-900);font-size:calc(var(--fs-caption) * var(--ft-scale));font-weight:700;white-space:nowrap}
+.ft-selbar-b.danger{color:#C2333A}
+.ft-selbar-b:disabled{opacity:.32}
+
+/* ===== 10.94.0 計画・フォルダ・コレクションの札：選ぶモードのチェックの丸（ピンの場所） ===== */
+.ft-selmark i{width:24px;height:24px;border-radius:999px;border:2px solid #C9CDD2;background:#fff;display:flex;align-items:center;justify-content:center;color:#fff}
+/* 10.94.0 フォルダの中：題を押すと名前を直せる（題の右に小さな鉛筆） */
+.ft-htitle-btn{display:flex;align-items:center;justify-content:center;gap:5px;min-height:40px;border-radius:12px;padding:0 6px}
+.ft-htitle-btn > span{min-width:0}
+
+/* ===== 10.94.0 名前とアイコンの紙：アイコンと名前の欄を同じ高さで横にそろえる・絵の下の名前はなし ===== */
+.ft-nmrow{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.ft-nmrow-ic{width:52px;height:52px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.ft-nmrow .ft-nmrow-in{flex:1;min-width:0;height:52px}
+.ft-ipk-face.none{font-size:calc(var(--fs-label) * var(--ft-scale));font-weight:700}

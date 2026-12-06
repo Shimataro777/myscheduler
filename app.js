@@ -18229,8 +18229,8 @@ function planColorOf(plan, fallback) {
        無ければ（おまかせ）、これまでどおり絵の色 → 写真・絵なしはテーマカラー */
     if (plan && plan.color && COLORS.some((c) => c.key === plan.color))
         return colorOf(plan.color);
-    const art = plan && plan.icon && ICON_ART[plan.icon];
-    return art && art.color ? colorOf(art.color) : fallback;
+    /* 10.94.0〜 おまかせ＝テーマカラー。絵ごとの色は使わない（作る紙の絵が、ばらばらの色で並んでいたため。持ち主の指示） */
+    return fallback;
 }
 /* ============================================================
    予定の種類（10.67.0〜）
@@ -23429,7 +23429,7 @@ function ScreenHeader({ title, right, sub }) {
             react_1.default.createElement(HeaderTail, { right }))));
 }
 /* 重なって出る画面の見出し（戻る＋題＋三本線） */
-function OverlayHeader({ title, onBack, right, hideMenu, menuGuard }) {
+function OverlayHeader({ title, onBack, right, hideMenu, menuGuard, onTitleTap }) {
     /* 三本線の左に雲を置くときは、題の幅をそのぶん左右とも狭める（まん中を保つ。2.30.0〜） */
     const cloud = useSyncShown() && !hideMenu && !!react_1.default.useContext(MenuContext);
     return (react_1.default.createElement("div", { className: "ft-hbar ft-ohead bg-white border-b border-neutral-100 px-2 flex items-center gap-1 shrink-0 relative", 
@@ -23439,7 +23439,9 @@ function OverlayHeader({ title, onBack, right, hideMenu, menuGuard }) {
         style: { ...SAFE_TOP(18), paddingBottom: 9, zIndex: 20 } },
         react_1.default.createElement(TapButton, { onClick: onBack, "aria-label": "\u623B\u308B", className: "w-12 h-11 flex items-center justify-center rounded-xl text-neutral-700 hover:bg-neutral-100 shrink-0" },
             react_1.default.createElement(lucide_react_1.ChevronLeft, { size: 24 })),
-        react_1.default.createElement("h2", { className: "font-display fs-title text-neutral-900 truncate absolute text-center pointer-events-none ft-htitle" + (right ? " r3" : "") }, title),
+        /* onTitleTap（10.94.0〜）：題を押すと名前を直せる（フォルダの中）。押せると分かるよう、題の右に小さな鉛筆 */
+        onTitleTap ? react_1.default.createElement("button", { type: "button", onClick: onTitleTap, "aria-label": `名前を変更（${typeof title === "string" ? title : ""}）`, className: "font-display fs-title text-neutral-900 absolute ft-htitle ft-htitle-btn ft-tap" + (right ? " r3" : "") }, react_1.default.createElement("span", { className: "truncate" }, title), react_1.default.createElement(lucide_react_1.Pencil, { size: 14, className: "shrink-0 text-neutral-400" }))
+            : react_1.default.createElement("h2", { className: "font-display fs-title text-neutral-900 truncate absolute text-center pointer-events-none ft-htitle" + (right ? " r3" : "") }, title),
         react_1.default.createElement("span", { className: "flex-1" }),
         react_1.default.createElement(HeaderTail, { right, menuGuard, hideMenu })));
 }
@@ -24118,7 +24120,7 @@ function ImagesField({ images, onChange, onError }) {
         react_1.default.createElement("button", { type: "button", onClick: open, disabled: busy || rest === 0, className: BTN_SECONDARY + " w-full " + BTN_H + " fs-body" },
             busy ? react_1.default.createElement(Spinner, { size: 15 }) : react_1.default.createElement(lucide_react_1.Plus, { size: 15 }),
             busy ? "読み込み中" : rest === 0 ? `写真は ${MAX_IMAGES} 枚まで` : `写真を追加（あと${rest}枚）`),
-        photo !== null && list.length > 0 && (react_1.default.createElement(PhotoViewer, { images: list, index: Math.min(photo, list.length - 1), onClose: () => setPhoto(null) }))));
+        photo !== null && list.length > 0 && (react_1.default.createElement(PhotoViewer, { images: list, index: Math.min(photo, list.length - 1), onClose: () => setPhoto(null), onDelete: (k) => { removedAt.current = Date.now(); setPhoto(null); onChange(list.filter((_, x) => x !== k)); } }))));
 }
 /* ============================================================
    繰り返しの中身をえらぶ
@@ -25349,7 +25351,9 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
    ============================================================ */
 const ZOOM_MAX = 5;
 const ZOOM_TAP = 2.5;
-function PhotoViewer({ images, index, onClose, actions }) {
+/* 10.94.0〜 下に「削除・共有・保存」の帯（iPhone の写真と同じ並び。左＝削除、まん中＝共有、右＝保存）。どの画面の拡大窓も同じ。
+   onDelete(番号) を渡したときだけ削除を出す（記録の札の写真は、記録を開いて直す）。「差し替える」はやめた（消して入れ直す） */
+function PhotoViewer({ images, index, onClose, onDelete }) {
     const list = images || [];
     const last = Math.max(0, list.length - 1);
     const [i, setI] = (0, react_1.useState)(Math.min(Math.max(0, index || 0), last));
@@ -25864,6 +25868,17 @@ function PhotoViewer({ images, index, onClose, actions }) {
             setHolding(false);
         }
     };
+    /* 保存＝ファイルとして書き出す（iPhone では「ファイル」の中へ。写真アプリへは「共有 →画像を保存」） */
+    const saveFile = () => {
+        const k = st.current.i;
+        const ready = filesRef.current[k];
+        if (ready) {
+            download(ready);
+            return;
+        }
+        makeFile(k).then((f) => { if (f)
+            download(f); }).catch(() => { });
+    };
     const shareNow = () => {
         const k = st.current.i;
         const ready = filesRef.current[k];
@@ -25908,11 +25923,14 @@ function PhotoViewer({ images, index, onClose, actions }) {
                         list.length)),
                     null),
                 /* 長押しの合図（「指を離すと共有します」）は出さない（10.90.0〜。持ち主の指示）。長押しして離すと、そのまま共有シート */
-                /* 下のボタン（9.0.0〜。コレクションの画像の列の「差し替える・削除」）。渡したときだけ */
-                actions && actions.length ? react_1.default.createElement("div", { className: "ft-pv-acts pointer-events-auto" }, actions.map((a) => react_1.default.createElement("button", { key: a.label, type: "button", onClick: a.onTap, className: "ft-tap" + (a.danger ? " danger" : "") }, a.icon || null, a.label))) : null,
-                !(actions && actions.length) && list.length > 1 && (react_1.default.createElement("div", { className: "absolute left-0 right-0 bottom-0 flex items-center justify-center gap-1.5 pointer-events-auto", style: { paddingBottom: "calc(env(safe-area-inset-bottom) + 20px)", paddingTop: 12 } }, list.map((_, k) => (react_1.default.createElement("button", { key: k, type: "button", "aria-label": `${k + 1}枚目`, onClick: () => goto(k), className: "w-6 h-6 flex items-center justify-center" },
+                /* 下の帯：削除（渡したときだけ）・共有・保存 */
+                react_1.default.createElement("div", { className: "ft-pv-bar pointer-events-auto" },
+                    onDelete ? react_1.default.createElement("button", { type: "button", onClick: () => onDelete(st.current.i), "aria-label": "\u524A\u9664", className: "ft-tap l" }, react_1.default.createElement(lucide_react_1.Trash2, { size: 24 })) : react_1.default.createElement("span", { className: "l" }),
+                    react_1.default.createElement("button", { type: "button", onClick: shareNow, "aria-label": "\u5171\u6709", className: "ft-tap c" }, react_1.default.createElement(lucide_react_1.Upload, { size: 24 })),
+                    react_1.default.createElement("button", { type: "button", onClick: saveFile, "aria-label": "\u4FDD\u5B58", className: "ft-tap r" }, react_1.default.createElement(lucide_react_1.Download, { size: 24 }))),
+                list.length > 1 && (react_1.default.createElement("div", { className: "absolute left-0 right-0 flex items-center justify-center gap-1.5 pointer-events-auto", style: { bottom: "calc(env(safe-area-inset-bottom) + 70px)", paddingTop: 12 } }, list.map((_, k) => (react_1.default.createElement("button", { key: k, type: "button", "aria-label": `${k + 1}枚目`, onClick: () => goto(k), className: "w-6 h-6 flex items-center justify-center" },
                     react_1.default.createElement("span", { className: "rounded-full block", style: { width: 6, height: 6, background: k === i ? "#FFFFFF" : "rgba(255,255,255,.35)" } })))))),
-                zoomed && (react_1.default.createElement("div", { className: "absolute left-0 right-0 flex justify-center pointer-events-auto", style: { bottom: "calc(env(safe-area-inset-bottom) + 56px)" } },
+                zoomed && (react_1.default.createElement("div", { className: "absolute left-0 right-0 flex justify-center pointer-events-auto", style: { bottom: "calc(env(safe-area-inset-bottom) + 96px)" } },
                     react_1.default.createElement("button", { type: "button", onClick: () => { resetZoom(); apply(true); }, className: "min-h-[44px] px-4 rounded-full fs-body-sm font-bold text-white ft-tap", style: { background: "rgba(255,255,255,.18)" } }, "\u3082\u3068\u306E\u5927\u304D\u3055")))))));
 }
 /* 「8/30(日)」のような短い日付 */
@@ -26365,21 +26383,27 @@ function ListHeadRow({ sel, list, right, sort }) {
         sort,
         sel && sel.can && (react_1.default.createElement("button", { type: "button", onMouseDown: (e) => e.preventDefault(), onClick: sel.start, className: "h-9 px-2 -mr-2 rounded-lg fs-body font-bold text-th-900 ft-tap" }, "\u9078\u629E"))));
 }
-function SelectBar({ sel, list, extraLabel, onExtra }) {
+/* 選ぶモードの下の帯（10.94.0〜 作り直し）。左に「N件を選択」、右にできることを絵＋字のボタンで並べる（iPhone の写真の選択と同じ考え方）。
+   actions ＝ [{ key, label, icon, danger, onTap(ids) }]。渡さないときは、onExtra（extraLabel）か「削除」。
+   **やめるのは上の段の「完了」。** この帯にキャンセルは置かない（上と下に同じものが2つあった） */
+function SelectBar({ sel, list, extraLabel, onExtra, actions, delBody, emptyText }) {
     if (!sel.on)
         return null;
-    return (react_1.default.createElement(react_1.default.Fragment, null,
-        react_1.default.createElement("div", { className: "fixed left-0 right-0 bg-white border-t border-neutral-200 px-4 py-2.5", style: { zIndex: 45, bottom: 0, paddingBottom: "calc(env(safe-area-inset-bottom) + 10px)" } },
-            react_1.default.createElement("div", { className: "max-w-lg mx-auto flex gap-2.5" },
-                react_1.default.createElement("button", { type: "button", onMouseDown: (e) => e.preventDefault(), onClick: sel.stop, className: BTN_SECONDARY + " btn-h-lg px-4 fs-subhead shrink-0" }, "\u30AD\u30E3\u30F3\u30BB\u30EB"),
-                onExtra ? (react_1.default.createElement("button", { type: "button", onClick: () => onExtra(Array.from(sel.ids)), disabled: sel.ids.size === 0, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" },
-                    react_1.default.createElement(lucide_react_1.Check, { size: 17 }),
-                    " ",
-                    sel.ids.size ? `${sel.ids.size}件を${extraLabel}` : extraLabel)) : (react_1.default.createElement("button", { type: "button", onClick: () => sel.setConfirm(true), disabled: sel.ids.size === 0, className: BTN_DANGER + " flex-1 btn-h-lg fs-subhead" },
-                    react_1.default.createElement(lucide_react_1.Trash2, { size: 17 }),
-                    " ",
-                    sel.ids.size ? `${sel.ids.size}件を削除` : "削除")))),
-        sel.confirm && (react_1.default.createElement(ConfirmDialog, { title: `${sel.ids.size}件を削除しますか`, body: "\u5143\u306B\u623B\u305B\u307E\u305B\u3093", danger: true, confirmLabel: "\u524A\u9664", onCancel: () => sel.setConfirm(false), onConfirm: sel.doDelete }))));
+    const ce = react_1.default.createElement;
+    const n = sel.ids.size;
+    const ids = () => Array.from(sel.ids);
+    const acts = actions ? actions.slice() : [];
+    if (!actions && onExtra)
+        acts.push({ key: "extra", label: extraLabel, icon: lucide_react_1.X, onTap: (v) => onExtra(v) });
+    if (!actions && !onExtra && sel.canDelete)
+        acts.push({ key: "del", label: "削除", icon: lucide_react_1.Trash2, danger: true, onTap: () => sel.setConfirm(true) });
+    return (ce(react_1.default.Fragment, null,
+        ce("div", { className: "ft-selbar", style: { zIndex: 45 } },
+            ce("div", { className: "ft-selbar-in" },
+                ce("span", { className: "ft-selbar-n tabular-nums" }, n ? `${n}件を選択` : (emptyText || "記録を選んでください")),
+                ce("span", { className: "flex-1" }),
+                acts.map((a) => ce("button", { key: a.key || a.label, type: "button", onMouseDown: (e) => e.preventDefault(), onClick: () => a.onTap(ids()), disabled: n === 0, className: "ft-selbar-b ft-tap" + (a.danger ? " danger" : "") }, a.icon ? ce(a.icon, { size: 21 }) : null, ce("span", null, a.label))))),
+        sel.confirm && (react_1.default.createElement(ConfirmDialog, { title: `${sel.ids.size}件を削除しますか`, body: delBody || "\u5143\u306B\u623B\u305B\u307E\u305B\u3093", danger: true, confirmLabel: "\u524A\u9664", onCancel: () => sel.setConfirm(false), onConfirm: sel.doDelete }))));
 }
 /* ============================================================
    Today（日・週・月の切り替え）
@@ -26957,6 +26981,13 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
     const [from, setFrom] = (0, react_1.useState)("");
     const [to, setTo] = (0, react_1.useState)("");
     const [rangeOpen, setRangeOpen] = (0, react_1.useState)(false);
+    /* 10.94.0〜 選んだ記録をまとめてフォルダへ（選ぶモードの下の帯の「フォルダに追加」） */
+    const [toFolder, setToFolder] = (0, react_1.useState)(null); // 入れる記録の id の並び
+    const selActions = [
+        { key: "folder", label: "フォルダに追加", icon: lucide_react_1.FolderPlus, onTap: (ids) => setToFolder(ids) },
+        { key: "del", label: "削除", icon: lucide_react_1.Trash2, danger: true, onTap: () => sel.setConfirm(true) },
+    ];
+    const toFolderNode = toFolder ? react_1.default.createElement(FolderPickDialog, { title: `${toFolder.length}件をフォルダに追加`, selected: [], folders: fctx.folders, onCreate: (name) => fctx.add(name), onApply: (v) => { fctx.addRecords(v, toFolder); setToFolder(null); sel.stop(); }, onCancel: () => setToFolder(null) }) : null;
     /* しぼりこみの欄を開いているか。**閉じても、帯はいつも上に残すこと。**
        下まで見ていった先で、検索に戻る道が無くなるのがいちばん困る */
     const [open, setOpen] = (0, react_1.useState)(true);
@@ -27084,13 +27115,15 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
                         ce("button", { type: "button", onClick: search, disabled: !hasDraft, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Search, { size: 17 }), " 検索する"))),
                 ce("div", { className: "ft-wfind-r" },
                     !hasCriteria ? ce(react_1.default.Fragment, null,
-                        ce("div", { className: "ft-wfind-hd" }, ce("span", null, "最近の記録")),
-                        recent.length ? ce(CardWall, null, recent.map((r) => ce(RecordRow, { key: r.id, r: r, showDate: true, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin }))) : null)
+                        /* 10.94.0〜 最近の記録も、長押しで選べる（検索の結果と同じ） */
+                        ce("div", { className: "ft-wfind-hd" }, ce("span", null, "最近の記録"), ce("span", { className: "flex-1" }), sel.on ? ce("div", { className: "ft-wfind-hd-r" }, ce(ListHeadRow, { sel: sel, list: recent })) : null),
+                        recent.length ? ce(CardWall, null, recent.map((r) => ce(RecordRow, { key: r.id, r: r, showDate: true, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin, selectMode: sel.on, selected: sel.ids.has(r.id), onSelect: sel.toggle, onLongSelect: sel.can ? (r2) => sel.startWith(r2) : null }))) : null)
                         : ce(react_1.default.Fragment, null,
                             ce("div", { className: "ft-wfind-hd" }, ce("span", { className: "min-w-0 truncate" }, summary || "検索結果"), ce("span", { className: "flex-1" }), ce("div", { className: "ft-wfind-hd-r" }, ce(ListHeadRow, { sel: sel, list: results, right: `${results.length}件`, sort: ce(OrderToggle, { value: order, onChange: onOrder }) }))),
                             results.length === 0 ? ce("div", { className: "ft-noresult py-16 text-center" }, ce("p", { className: "fs-body text-neutral-400" }, "見つかりません"))
                                 : ce(CardWall, null, results.map((r) => ce(RecordRow, { key: r.id, r: r, showDate: true, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin, hits: hitWords.length ? recordHits(r, hitWords) : null, hitWords: hitWords, selectMode: sel.on, selected: sel.ids.has(r.id), onSelect: sel.toggle, onLongSelect: sel.can ? (r2) => sel.startWith(r2) : null })))))),
-            ce(SelectBar, { sel: sel, list: results }),
+            ce(SelectBar, { sel: sel, list: hasCriteria ? results : recent, actions: selActions }),
+            toFolderNode,
             tagOpen && ce(FolderPickDialog, { title: "フォルダを選ぶ", selected: tags, folders: fctx.folders, onApply: (v) => { setTags(v); setTagOpen(false); }, onCancel: () => setTagOpen(false) }));
     }
     return (react_1.default.createElement("div", { className: "pad-fab" },
@@ -27120,7 +27153,8 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
             react_1.default.createElement("p", { className: "fs-body text-neutral-400" }, "\u898B\u3064\u304B\u308A\u307E\u305B\u3093"))) : (react_1.default.createElement(react_1.default.Fragment, null,
             react_1.default.createElement(ListHeadRow, { sel: sel, list: results, right: `${results.length}件`, sort: react_1.default.createElement(OrderToggle, { value: order, onChange: onOrder }) }),
             react_1.default.createElement(CardWall, null, results.map((r) => (react_1.default.createElement(RecordRow, { key: r.id, r: r, showDate: true, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin, hits: hitWords.length ? recordHits(r, hitWords) : null, hitWords: hitWords, selectMode: sel.on, selected: sel.ids.has(r.id), onSelect: sel.toggle, onLongSelect: sel.can ? (r2) => sel.startWith(r2) : null }))))))),
-        react_1.default.createElement(SelectBar, { sel: sel, list: results }),
+        react_1.default.createElement(SelectBar, { sel: sel, list: results, actions: selActions }),
+        toFolderNode,
         tagOpen && (react_1.default.createElement(FolderPickDialog, { title: "フォルダを選ぶ", selected: tags, folders: fctx.folders, onApply: (v) => { setTags(v); setTagOpen(false); }, onCancel: () => setTagOpen(false) }))));
 }
 /* ============================================================
@@ -27141,6 +27175,7 @@ function NameIconSheet({ title, initialName, initialIcon, initialColor, placehol
     const [colorKey, setColorKey] = (0, react_1.useState)(initialColor || "");
     const base = useTypeColor(presets ? PLAN_TYPE : FOLDER_TYPE);
     const c = color || (presets ? planColorOf({ icon, color: colorKey }, base) : base);
+    /* 10.94.0〜 よみの欄はやめた（並べ方はふつうの名前のきまり。持ち主の指示） */
     /* presets ＝ 計画のとき。**見出しの左右のボタンに食い込ませないこと。**
        省略（…）で隠すのではなく、そもそも長く打てないようにする */
     const nameMax = presets ? PLAN_TITLE_MAX : null;
@@ -27148,14 +27183,12 @@ function NameIconSheet({ title, initialName, initialIcon, initialColor, placehol
     /* よみ（7.11.0〜）。決めてあればそれ。打たなければ、分かった読み（薄い字）で並ぶ */
     const [yomi, setYomi] = (0, react_1.useState)(() => (YOMI.names && YOMI.names[String(initialName || "").trim()]) || "");
     const [, bump] = (0, react_1.useState)(0);
-    return (react_1.default.createElement(SheetDialog, { title: title, onCancel: onCancel, onConfirm: () => { const n = name.trim(); if (YOMI_KANJI.test(n))
-            setNameYomi(n, yomi.trim()); onSave(n, icon, colorKey); }, confirmLabel: confirmLabel, disabled: !name.trim() },
-        react_1.default.createElement("div", { className: "flex items-center gap-3 mb-1" },
-            react_1.default.createElement("span", { className: "w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden", style: { background: (icon && ICON_ART[icon]) ? iconBgOf(c) : c.soft, color: c.deep } },
+    return (react_1.default.createElement(SheetDialog, { title: title, onCancel: onCancel, onConfirm: () => { const n = name.trim(); onSave(n, icon, colorKey); }, confirmLabel: confirmLabel, disabled: !name.trim() },
+        /* 10.94.0〜 アイコンと名前の欄を同じ高さ（52px）で横に並べ、上下をそろえる */
+        react_1.default.createElement("div", { className: "ft-nmrow" },
+            react_1.default.createElement("span", { className: "ft-nmrow-ic", style: { background: (icon && ICON_ART[icon]) ? iconBgOf(c) : c.soft, color: c.deep } },
                 react_1.default.createElement(ItemIcon, { icon: icon, fallback: fallback, color: c })),
-            react_1.default.createElement("span", { className: "flex-1 min-w-0" },
-                react_1.default.createElement(TextInput, { value: name, onChange: (e) => setNameSafe(e.target.value), onCompositionEnd: () => setTimeout(() => bump((x) => x + 1), 0), placeholder: placeholder, maxLength: nameMax || undefined }),
-                react_1.default.createElement(YomiField, { name: name, value: yomi, onChange: setYomi }))),
+            react_1.default.createElement(TextInput, { value: name, onChange: (e) => setNameSafe(e.target.value), onCompositionEnd: () => setTimeout(() => bump((x) => x + 1), 0), placeholder: placeholder, maxLength: nameMax || undefined, className: "ft-nmrow-in" })),
         nameMax && (react_1.default.createElement("p", { className: "fs-caption text-neutral-400 text-right mb-2" }, `${name.length}/${nameMax}`)),
         react_1.default.createElement(IconPicker, { value: icon, onChange: setIcon, fallback: fallback, color: c, baseColor: base, presets: presets, photo: photo, ...(presets ? { colorKey, onColor: setColorKey, autoColor: planColorOf({ icon }, base) } : {}) })));
 }
@@ -27177,22 +27210,24 @@ function IconPicker({ value, onChange, fallback, color, baseColor, presets = tru
     const [busy, setBusy] = (0, react_1.useState)(false);
     const custom = !!value && !ICON_ART[value];
     const c = color || baseColor;
-    const tile = (key, on, label, body, extra) => ce("button", { key, type: "button", "aria-pressed": on, "aria-label": label, className: "ft-ipk-t ft-tap ft-tap-card" + (on ? " on" : ""), ...extra }, body, ce("small", null, label));
+    /* 10.94.0〜 絵の下の名前は出さない（その名前の意味で使うとはかぎらない。持ち主の指示）。読み上げ用に aria-label だけ */
+    const tile = (key, on, label, body, extra) => ce("button", { key, type: "button", "aria-pressed": on, "aria-label": label, className: "ft-ipk-t ft-tap ft-tap-card" + (on ? " on" : ""), ...extra }, body);
     const withColors = !!onColor;
     return ce(react_1.default.Fragment, null,
         ce("p", { className: "ft-ipk-h" }, "アイコン"),
         ce("div", { className: "ft-ipk-grid" },
-            tile("none", !value, "なし", ce("span", { className: "ft-ipk-face", style: { background: c ? c.soft : "#F3F3F5", color: c ? c.deep : undefined } }, ce(ItemIcon, { fallback, color: c })), { onClick: () => onChange("") }),
+            tile("none", !value, "アイコンなし", ce("span", { className: "ft-ipk-face none", style: { background: c ? c.soft : "#F3F3F5", color: c ? c.deep : undefined } }, "なし"), { onClick: () => onChange("") }),
+            /* 10.94.0〜 絵はぜんぶ、いまえらんでいる色で塗る（おまかせ＝テーマカラー）。絵ごとにばらばらの色にしない（持ち主の指示） */
             presets && ICON_KEYS.map((k) => tile(k, value === k, ICON_ART[k].label,
-                ce("span", { className: "ft-ipk-face", style: { background: iconBgOf(withColors && colorKey ? colorOf(colorKey) : (withColors ? colorOf(ICON_ART[k].color) : c)) } },
-                    ce(ItemIcon, { icon: k, size: 22, color: withColors ? (colorKey ? colorOf(colorKey) : colorOf(ICON_ART[k].color)) : c })), { onClick: () => onChange(k) })),
+                ce("span", { className: "ft-ipk-face", style: { background: iconBgOf(c) } },
+                    ce(ItemIcon, { icon: k, size: 22, color: c })), { onClick: () => onChange(k) })),
             photo && ce("label", { key: "photo", className: "ft-ipk-t ft-tap ft-tap-card" + (custom ? " on" : "") },
                 ce("input", { type: "file", accept: "image/*", className: "hidden", disabled: busy, onChange: (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f)
                         setFile(f); } }),
                 ce("span", { className: "ft-ipk-face photo" }, custom
                     ? ce(Photo, { src: value, className: "block w-full h-full", style: { objectFit: "cover" } })
                     : busy ? ce(Spinner, { size: 18 }) : ce(lucide_react_1.Image, { size: 22 })),
-                ce("small", null, custom ? "写真を変える" : "写真"))),
+                null)),
         withColors && ce(react_1.default.Fragment, null,
             ce("p", { className: "ft-ipk-h" }, "色"),
             /* 2段に折る（ColorsSheet と同じ）。おまかせ＝絵の色・テーマカラーに任せる */
@@ -27202,7 +27237,7 @@ function IconPicker({ value, onChange, fallback, color, baseColor, presets = tru
                     return ce("button", { key: o.key || "auto", type: "button", onClick: () => onColor(o.key), "aria-label": o.label, "aria-pressed": sel, title: o.label, className: "ft-tap ft-tap-icon" + (sel ? " sel" : "") },
                         ce("span", { style: { background: o.fill } }, sel ? ce(lucide_react_1.Check, { size: 15, strokeWidth: 3.2 }) : (o.auto ? "自" : null)));
                 })),
-            ce("p", { className: "fs-caption text-neutral-500 mt-1" }, colorKey ? `${colorOf(colorKey).label}にしています` : "おまかせ：絵の色。写真・なしのときはテーマカラー")),
+            ce("p", { className: "fs-caption text-neutral-500 mt-1" }, colorKey ? `${colorOf(colorKey).label}にしています` : "おまかせ：テーマカラー")),
         file && ce(CropSheet, { file: file, aspect: 1, title: "絵の位置を決める", onCancel: () => setFile(null), onDone: async (src) => {
                 setBusy(true);
                 const id = "ph_" + uid();
@@ -27437,13 +27472,11 @@ function PlanSettingsSheet({ plan, onCancel, onSave }) {
     const isColl = plan && plan.kind === "list";
     const [yomi, setYomi] = (0, react_1.useState)(() => (YOMI.names && YOMI.names[String(plan.name || "").trim()]) || "");
     const [, bump] = (0, react_1.useState)(0);
-    return (react_1.default.createElement(SheetDialog, { title: "名前とアイコン", onCancel: onCancel, onConfirm: () => { setNameYomi(d.name.trim(), yomi.trim()); onSave(d); }, confirmLabel: "\u4FDD\u5B58", disabled: !d.name.trim() },
-        react_1.default.createElement("div", { className: "flex items-center gap-3 mb-1" },
-            react_1.default.createElement("span", { className: "w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden", style: { background: (d.icon && ICON_ART[d.icon]) ? iconBgOf(c) : c.soft, color: c.deep } },
+    return (react_1.default.createElement(SheetDialog, { title: "名前とアイコン", onCancel: onCancel, onConfirm: () => { onSave(d); }, confirmLabel: "\u4FDD\u5B58", disabled: !d.name.trim() },
+        react_1.default.createElement("div", { className: "ft-nmrow" },
+            react_1.default.createElement("span", { className: "ft-nmrow-ic", style: { background: (d.icon && ICON_ART[d.icon]) ? iconBgOf(c) : c.soft, color: c.deep } },
                 react_1.default.createElement(ItemIcon, { icon: d.icon, fallback: react_1.default.createElement(isColl ? lucide_react_1.ListTodo : lucide_react_1.Target, { size: 28 }), color: c })),
-            react_1.default.createElement("span", { className: "flex-1 min-w-0" },
-                react_1.default.createElement(TextInput, { value: d.name, onChange: (e) => setNameSafe(e.target.value), onCompositionEnd: () => setTimeout(() => bump((x) => x + 1), 0), placeholder: isColl ? "コレクションの名前" : "計画の名前", maxLength: PLAN_TITLE_MAX }),
-                react_1.default.createElement(YomiField, { name: d.name, value: yomi, onChange: setYomi }))),
+            react_1.default.createElement(TextInput, { value: d.name, onChange: (e) => setNameSafe(e.target.value), onCompositionEnd: () => setTimeout(() => bump((x) => x + 1), 0), placeholder: isColl ? "コレクションの名前" : "計画の名前", maxLength: PLAN_TITLE_MAX , className: "ft-nmrow-in" })),
         react_1.default.createElement("p", { className: "fs-caption text-neutral-400 text-right mb-2" }, `${(d.name || "").length}/${PLAN_TITLE_MAX}`),
         react_1.default.createElement("div", { className: "mb-2" },
             react_1.default.createElement(IconPicker, { value: d.icon || "", onChange: (v) => setD({ ...d, icon: v }), fallback: react_1.default.createElement(isColl ? lucide_react_1.ListTodo : lucide_react_1.Target, { size: 24 }), color: c, baseColor: planC, photo: true,
@@ -27499,7 +27532,7 @@ function AddTile({ onClick, label, icon }) {
 }
 /* 計画の札（5.0.0）。**フォルダの札と同じ形**（四角い絵＋名前＋ひとこと）。つぎのステップ・線は出さない。
    目標＝「ステップ 1/5」と「あと154日」。コレクション＝「済み 2/6」 */
-function PlanCard({ plan, records, onOpen, onPin, onMore, pressProps, hitQ }) {
+function PlanCard({ plan, records, onOpen, onPin, onMore, pressProps, hitQ, selecting, selected }) {
     const p = plan;
     const hits = (0, react_1.useMemo)(() => planHits(p, hitQ), [p, hitQ]);
     const hitWords = hits ? [String(hitQ).trim().toLowerCase()] : null;
@@ -27516,7 +27549,7 @@ function PlanCard({ plan, records, onOpen, onPin, onMore, pressProps, hitQ }) {
         ce("span", { className: "ft-fthumb", style: { background: art ? iconBgOf(c) : c.soft, border: `1px solid ${c.line}`, color: c.deep } },
             ce(ItemIcon, { icon: p.icon, fallback: ce(isList ? lucide_react_1.ListTodo : lucide_react_1.Target, { size: 40 }), color: c }),
             done ? ce("span", { className: "ft-pcard-done", style: { background: c.deep } }, ce(lucide_react_1.Check, { size: 14, strokeWidth: 3.5, className: "thick" })) : null,
-            onPin ? ce("span", { className: "ft-fpin" }, ce(PinButton, { on: p.pinned, color: c, onClick: (e) => { e.stopPropagation(); onPin(p); } })) : null),
+            onPin ? ce("span", { className: "ft-fpin" }, ce(PinButton, { on: p.pinned, color: c, selecting, selected, onClick: (e) => { e.stopPropagation(); onPin(p); } })) : null),
         ce("span", { className: "ft-fbody" + (onMore ? " has-more" : "") },
             onMore ? ce(MoreButton, { onClick: onMore, label: `「${p.name || "（名前なし）"}」の操作`, className: "ft-fmore absolute" }) : null,
             ce("span", { className: "ft-fname font-display fs-subhead text-neutral-900" }, p.name ? (hits && hits.name ? ce(HitText, { text: p.name, words: hitWords }) : p.name) : "（名前なし）"),
@@ -27527,8 +27560,12 @@ function PlanCard({ plan, records, onOpen, onPin, onMore, pressProps, hitQ }) {
 }
 /* 上に固定する押しピン。記録・計画・カテゴリ・フォルダで同じものを使う。
    **札ごとに書き写さないこと。** 見た目と当たりの大きさがずれる */
-function PinButton({ on, onClick, color }) {
+function PinButton({ on, onClick, color, selecting, selected }) {
     const c = color || { soft: "var(--th-100)", deep: "var(--th-900)" };
+    /* 10.94.0〜 計画・フォルダ・コレクションの札を長押しして選ぶモードのあいだは、ピンの場所にチェックの丸（押すと札ごと選ぶ・外す） */
+    if (selecting)
+        return react_1.default.createElement("span", { className: "w-9 h-9 shrink-0 flex items-center justify-center ft-selmark" + (selected ? " on" : ""), "aria-hidden": "true" },
+            react_1.default.createElement("i", { style: selected ? { background: c.deep, borderColor: c.deep } : undefined }, selected ? react_1.default.createElement(lucide_react_1.Check, { size: 14, strokeWidth: 3.5, className: "thick" }) : null));
     return (react_1.default.createElement("button", { type: "button", onClick: onClick, onPointerDown: (e) => e.stopPropagation(), "aria-label": on ? "固定を解除" : "上に固定", "aria-pressed": !!on, className: "w-9 h-9 shrink-0 flex items-center justify-center rounded-full ft-tap ft-tap-icon", style: on ? { background: c.soft, color: c.deep } : { background: "#F3F3F5", color: "#9A9AA0" } },
         react_1.default.createElement("span", { key: on ? "on" : "off", className: "flex " + (on ? "ft-mark" : "") },
             react_1.default.createElement(lucide_react_1.Pin, { size: 19, fill: on ? "currentColor" : "none" }))));
@@ -27542,7 +27579,7 @@ function MoreButton({ onClick, label = "操作", className = "" }) {
 }
 /* 計画の札（7.1.0〜）。**フォルダ・コレクションの札（四角い絵）とは別の形**：横長の1枚。
    左＝絵、まん中＝名前と一言メモ、右＝あと何日（大きな数）、下＝進み具合の線と「ステップ 1/5」。ステップの中身は出さない */
-function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ }) {
+function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ, selecting, selected }) {
     const p = plan;
     const hits = (0, react_1.useMemo)(() => planHits(p, hitQ), [p, hitQ]);
     const hitWords = hits ? [String(hitQ).trim().toLowerCase()] : null;
@@ -27565,7 +27602,7 @@ function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ }) {
                 memo ? ce("span", { className: "ft-grow-memo" }, memo) : null),
             done ? ce("span", { className: "ft-grow-left done tabular-nums", style: { color: c.deep } }, ce("small", null, fmtDateShort(p.doneAt)), ce("small", null, "達成"))
                 : left != null ? ce("span", { className: "ft-grow-left tabular-nums", style: { color: left < 0 ? "var(--ac-late-fg)" : c.deep } }, left === 0 ? ce("b", { className: "w" }, "今日") : ce(react_1.default.Fragment, null, left < 0 ? null : ce("small", null, "あと"), ce("b", null, Math.abs(left)), ce("small", null, left < 0 ? "日過ぎ" : "日"))) : null,
-            onPin ? ce(PinButton, { on: p.pinned, color: c, onClick: (e) => { e.stopPropagation(); onPin(p); } }) : null),
+            onPin ? ce(PinButton, { on: p.pinned, color: c, selecting, selected, onClick: (e) => { e.stopPropagation(); onPin(p); } }) : null),
         /* 「…」は下の段の右はし（10.11.0〜）。上の段に足すと、名前が2文字ずつで折り返した */
         todo.length || onMore ? ce("div", { className: "ft-grow-foot" + (todo.length ? "" : " only") },
             todo.length ? ce("span", { className: "ft-grow-bar" }, ce("i", { style: { width: (nDone / todo.length) * 100 + "%", background: c.mid } })) : ce("span", { className: "flex-1" }),
@@ -27573,18 +27610,24 @@ function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ }) {
             onMore ? ce(MoreButton, { onClick: onMore, label: `「${p.name || "（名前なし）"}」の操作`, className: "ft-grow-more" }) : null) : null,
         hits && ce(PlanHitBox, { plan: p, hits: hits, words: hitWords }));
 }
-function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onChangePlan, onDeletePlan, onAdd, resetSig = 0 }) {
+function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onChangePlan, onDeletePlan, onAdd, onSelecting, resetSig = 0 }) {
     /* 5.0.0：この画面は目標だけ。コレクションはフォルダの画面に並ぶ。札はフォルダと同じ格子（.ft-fgrid） */
     const [menu, setMenu] = (0, react_1.useState)(null);
     const [edit, setEdit] = (0, react_1.useState)(null);
     const [del, setDel] = (0, react_1.useState)(null);
-    const press = usePressMenu(setMenu);
+    /* 10.94.0〜 札を長押し → 選ぶモード（ピンがチェックの丸に）→ まとめて削除。操作の小窓は「…」から */
+    const psel = useSelectMode((ids) => ids.forEach((id) => onDeletePlan(id)), true);
+    (0, react_1.useEffect)(() => { if (onSelecting)
+        onSelecting(psel.on); }, [psel.on]); // eslint-disable-line
+    (0, react_1.useEffect)(() => () => { if (onSelecting)
+        onSelecting(false); }, []); // eslint-disable-line
+    const press = usePressMenu((m) => psel.startWith(m.plan));
     const ce = react_1.default.createElement;
     const [q, setQ] = (0, react_1.useState)("");
     /* 進行中 ⇄ 達成済み のタブ（10.91.0〜。持ち主の指示）。見た目・動きはフォルダの画面（フォルダ ⇄ コレクション）と同じ。
        達成済み（doneAt あり）は「達成済み」のタブへ。前の、下にたたんだ「達成済み」の箱はやめた。見ているタブは端末に覚える */
     const [tab, setTabS] = (0, react_1.useState)(() => (uiGet("plantab") === "done" ? "done" : "live"));
-    const setTab = (k) => { setTabS(k); uiSet("plantab", k); };
+    const setTab = (k) => { setTabS(k); uiSet("plantab", k); psel.stop(); };
     const shown = (0, react_1.useMemo)(() => matchPlan(plans.filter((p) => planKindOf(p) === "goal"), q), [plans, q]);
     const pinFirst = (a, b) => (!!a.pinned === !!b.pinned ? 0 : (a.pinned ? -1 : 1));
     const live = (0, react_1.useMemo)(() => sortItems(shown.filter((p) => !p.doneAt), sort).sort(pinFirst), [shown, sort]);
@@ -27595,7 +27638,7 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
     /* 左右のスワイプで、進行中 ⇄ 達成済み。フォルダの画面と同じ決まり（左へはらう＝達成済み、右へ＝進行中） */
     const swRef = (0, react_1.useRef)(null);
     const [swDir, setSwDir] = (0, react_1.useState)("");
-    const swipeProps = {
+    const swipeProps = psel.on ? {} : {
         onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag]")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
         onTouchMove: (e) => { if (e.touches.length > 1)
             swRef.current = null; },
@@ -27616,21 +27659,25 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
             setTab(to);
         },
     };
-    const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => onOpenPlan(p), onPin: onPinPlan, onMore: () => setMenu({ plan: p }), pressProps: press({ plan: p }), hitQ: q.trim() ? q : "" });
+    const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => (psel.on ? psel.toggle(p) : onOpenPlan(p)), onPin: onPinPlan, onMore: psel.on ? null : () => setMenu({ plan: p }), pressProps: psel.on ? undefined : press({ plan: p }), hitQ: q.trim() ? q : "", selecting: psel.on, selected: psel.ids.has(p.id) });
     const list = tab === "done" ? done : live;
     return (ce("div", { className: "pad-fab", ...swipeProps },
         ce(TopChrome, null,
             ce(ScreenHeader, { title: "計画" }),
             ce(ListSearchBar, { value: q, onChange: setQ, placeholder: tab === "done" ? "達成済みの計画を検索" : "計画を検索", right: ce(SortToggle, { value: sort, onChange: onSort }) }),
+            psel.on ? ce("div", { className: "px-4 pb-1 bg-app ft-col ft-ctl" }, ce(ListHeadRow, { sel: psel, list })) :
             ce("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, ce(PillTabs, { tabs: [
                     { key: "live", label: ce(react_1.default.Fragment, null, ce(lucide_react_1.Target, { size: 16 }), "進行中"), count: nLive },
                     { key: "done", label: ce(react_1.default.Fragment, null, ce(lucide_react_1.Check, { size: 16 }), "達成済み"), count: nDone },
                 ], value: tab, onChange: (k) => { setQ(""); setSwDir(""); setTab(k); }, className: "ft-ctl-tabs" }))),
         ce("div", { key: tab, className: "px-4 pt-1 ft-col ft-glist ft-seq" + (swDir ? " ft-sw-" + swDir : "") },
-            tab === "live" && !q.trim() ? ce("button", { key: "__add", type: "button", onClick: onAdd, className: "ft-grow-add ft-tap ft-tap-card" }, ce(lucide_react_1.Plus, { size: 18 }), "新しい計画") : null,
+            /* 10.94.0〜 「新しい計画」の札は、計画がひとつも無いときだけ（あれば右下の＋から。持ち主の指示） */
+            tab === "live" && !q.trim() && allGoals.length === 0 ? ce("button", { key: "__add", type: "button", onClick: onAdd, className: "ft-grow-add ft-tap ft-tap-card" }, ce(lucide_react_1.Plus, { size: 18 }), "新しい計画") : null,
             list.map(card),
             q.trim() && !list.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "見つかりません")) : null,
             !q.trim() && tab === "done" && !list.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "達成済みの計画はまだありません")) : null),
+        psel.on ? ce("div", { style: { height: 72 } }) : null,
+        ce(SelectBar, { sel: psel, list, emptyText: "計画を選んでください", delBody: "記録は消えません。" }),
         ce(PlanMenus, { menu, setMenu, edit, setEdit, del, setDel, onChangePlan, onDeletePlan })));
 }
 /* 長押しで出す小窓（計画・コレクションの札で共通）。**くり返しの中でフックを呼ばないこと。** 素の handler を返す */
@@ -28290,7 +28337,7 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
     return (ce(OverlayScreen, { from: "right", closing: closing },
         ce("div", { ref: screenRef, className: "absolute inset-0 bg-app flex flex-col" },
             ce("div", { ref: stripRef, "data-ft-edge": "", className: "absolute left-0 bottom-0 w-9 z-10", style: { touchAction: "none", top: "calc(env(safe-area-inset-top) + 71px)" } }),
-            ce(OverlayHeader, { title: folder.name || "（名前なし）", onBack: close, right: ce("button", { type: "button", onClick: () => setMenuOpen(true), "aria-label": "このフォルダの操作", "aria-haspopup": "dialog", className: "w-11 h-11 flex items-center justify-center rounded-full text-neutral-600 ft-tap ft-tap-icon" },
+            ce(OverlayHeader, { title: folder.name || "（名前なし）", onBack: close, onTitleTap: () => setRenameOpen(true), right: ce("button", { type: "button", onClick: () => setMenuOpen(true), "aria-label": "このフォルダの操作", "aria-haspopup": "dialog", className: "w-11 h-11 flex items-center justify-center rounded-full text-neutral-600 ft-tap ft-tap-icon" },
                     ce(lucide_react_1.Ellipsis, { size: 22 })) }),
             /* 10.76.0〜 縦：いちばん上に探す欄（いつも出す）→ 件数の行 → 札。新しく書くのは右下の＋、いまある記録を入れるのは ••• から。
                横長（案5）：左に札（1列）、右に案内の列（探す欄・中身の種類と数・いちばん下に「＋ 新しい記録」）。横長では右下の＋は出さない */
@@ -28324,7 +28371,14 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
             renameOpen && (ce(NameIconSheet, { title: "名前とアイコン", presets: false, initialName: folder.name, initialIcon: folder.icon, placeholder: "ゲーム／旅 など", fallback: ce(lucide_react_1.Folder, { size: 26 }), color: fc, onCancel: () => setRenameOpen(false), onSave: (n, ic) => { onChange({ ...folder, name: n, icon: ic }); setRenameOpen(false); } })),
             delOpen && (ce(ConfirmDialog, { title: "このフォルダを削除しますか", body: "記録そのものは残ります", onCancel: () => setDelOpen(false), onConfirm: () => { setDelOpen(false); onDelete(folder.id); } })))));
 }
-function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange, onDelete, plans = [], onOpenPlan, onPinPlan, onChangePlan, onDeletePlan, kind = "folder", onKind, onAdd, resetSig = 0 }) {
+function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange, onDelete, plans = [], onOpenPlan, onPinPlan, onChangePlan, onDeletePlan, kind = "folder", onKind, onAdd, onSelecting, resetSig = 0 }) {
+    /* 10.94.0〜 札を長押し → 選ぶモード（ピンがチェックの丸に）→ まとめて削除。記録の札と同じ動き。名前・アイコンは「…」かひらいた先で直す */
+    const gsel = useSelectMode((ids) => ids.forEach((id) => (kind === "coll" ? onDeletePlan(id) : onDelete(id))), true);
+    (0, react_1.useEffect)(() => { if (onSelecting)
+        onSelecting(gsel.on); }, [gsel.on]); // eslint-disable-line
+    (0, react_1.useEffect)(() => () => { if (onSelecting)
+        onSelecting(false); }, []); // eslint-disable-line
+    (0, react_1.useEffect)(() => { gsel.stop(); }, [kind]); // eslint-disable-line
     /* 一度に並べる数（7.9.0〜）。端末に覚える */
     const [dens, setDensS] = (0, react_1.useState)(() => { const n = Number(uiGet("fgrid-dens")); return n === 1 || n === 2 ? n : 0; });
     const setDens = (n) => { setDensS(n); uiSet("fgrid-dens", String(n)); };
@@ -28332,7 +28386,7 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
     const [pm, setPm] = (0, react_1.useState)(null);
     const [pe, setPe] = (0, react_1.useState)(null);
     const [pd, setPd] = (0, react_1.useState)(null);
-    const ppress = usePressMenu(setPm);
+    const ppress = usePressMenu((m) => gsel.startWith(m.plan)); // 10.94.0〜 長押し＝選ぶモード
     /* 長押しで出す設定。**ひらかないと直せない、をなくすこと** */
     const [menu, setMenu] = (0, react_1.useState)(null);
     const [edit, setEdit] = (0, react_1.useState)(null);
@@ -28361,7 +28415,7 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
                         navigator.vibrate(8);
                 }
                 catch (err) { /* 使えなくても構わない */ }
-                setMenu(item);
+                gsel.startWith(item); // 10.94.0〜 長押し＝選ぶモード（前は操作の小窓。小窓は「…」から）
             }, 480);
         },
         onPointerMove: (e) => {
@@ -28410,7 +28464,7 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
        長押しで並べ替えているあいだ・入力欄・画面の左はし（戻る）からは受けない */
     const swRef = (0, react_1.useRef)(null);
     const [swDir, setSwDir] = (0, react_1.useState)("");
-    const swipeProps = onKind ? {
+    const swipeProps = onKind && !gsel.on ? {
         onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag]")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
         onTouchMove: (e) => { if (e.touches.length > 1)
             swRef.current = null; },
@@ -28435,6 +28489,7 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
             react_1.default.createElement(ScreenHeader, { title: "\u30D5\u30A9\u30EB\u30C0" }),
             react_1.default.createElement(ListSearchBar, { value: q, onChange: setQ, placeholder: kind === "coll" ? "コレクションを検索" : "フォルダを検索", right: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(DensityButton, { value: dens, onChange: setDens }), react_1.default.createElement(SortToggle, { value: sort, onChange: onSort, options: FOLDER_SORT_OPTIONS })) }),
             /* フォルダとコレクションは別のもの（5.2.0〜）。上のタブで切り替える。右下の＋と、いちばん前の＋の札は、見ているほうを作る */
+            gsel.on ? react_1.default.createElement("div", { className: "px-4 pb-1 bg-app ft-col ft-ctl" }, react_1.default.createElement(ListHeadRow, { sel: gsel, list: sorted })) :
             react_1.default.createElement("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, react_1.default.createElement(PillTabs, { tabs: [{ key: "folder", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.Folder, { size: 16 }), "フォルダ"), count: folders.length }, { key: "coll", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.ListTodo, { size: 16 }), "コレクション"), count: nColl }], value: kind, onChange: (k) => { setQ(""); if (onKind)
                     onKind(k); }, className: "ft-ctl-tabs" }))),
         /* **2列のカード（2.11.25〜）。** 絵を主役にして、文字は下にまとめる。
@@ -28446,19 +28501,19 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
             q.trim() ? null : react_1.default.createElement(AddTile, { key: "__add", onClick: onAdd, label: kind === "coll" ? "新しいコレクション" : "新しいフォルダ", icon: kind === "coll" ? lucide_react_1.ListTodo : lucide_react_1.Folder }),
             sorted.map((f) => {
                 if (Array.isArray(f.todo))
-                    return react_1.default.createElement(PlanCard, { key: f.id, plan: f, records: records, onOpen: () => onOpenPlan(f), onPin: onPinPlan, onMore: () => setPm({ plan: f }), pressProps: ppress({ plan: f }) });
+                    return react_1.default.createElement(PlanCard, { key: f.id, plan: f, records: records, onOpen: () => (gsel.on ? gsel.toggle(f) : onOpenPlan(f)), onPin: onPinPlan, onMore: gsel.on ? null : () => setPm({ plan: f }), pressProps: gsel.on ? undefined : ppress({ plan: f }), selecting: gsel.on, selected: gsel.ids.has(f.id) });
                 const myc = fc;
                 const n = counts.get(f.id) || 0;
                 const art = f.icon && ICON_ART[f.icon];
-                return (react_1.default.createElement("div", { key: f.id, role: "button", tabIndex: 0, onClick: () => onOpen(f), ...longPressProps(f), "aria-label": `${f.name || "（名前なし）"}、${n}件`, className: "ft-fcard bg-white text-left ft-tap ft-tap-card ft-press card-soft cursor-pointer" },
+                return (react_1.default.createElement("div", { key: f.id, role: "button", tabIndex: 0, onClick: () => (gsel.on ? gsel.toggle(f) : onOpen(f)), ...(gsel.on ? {} : longPressProps(f)), "aria-label": `${f.name || "（名前なし）"}、${n}件`, className: "ft-fcard bg-white text-left ft-tap ft-tap-card ft-press card-soft cursor-pointer" },
                     /* 絵。**切り抜きは正方形（CropSheet aspect:1）なので、窓も 1/1 のまま。** 形を変えると絵が見切れる */
                     react_1.default.createElement("span", { className: "ft-fthumb", style: { background: art ? iconBgOf(myc) : myc.soft, border: `1px solid ${myc.line}`, color: myc.deep } },
                         react_1.default.createElement(ItemIcon, { icon: f.icon, fallback: react_1.default.createElement(lucide_react_1.Folder, { size: 40 }), color: myc }),
                         /* 固定は絵の右上に重ねる。押しても札はひらかない（PinButton が pointerdown を止めている） */
                         react_1.default.createElement("span", { className: "ft-fpin" },
-                            react_1.default.createElement(PinButton, { on: f.pinned, onClick: (e) => { e.stopPropagation(); onPin(f); } }))),
-                    react_1.default.createElement("span", { className: "ft-fbody has-more" },
-                        react_1.default.createElement(MoreButton, { onClick: () => setMenu(f), label: `「${f.name || "（名前なし）"}」の操作`, className: "ft-fmore absolute" }),
+                            react_1.default.createElement(PinButton, { on: f.pinned, selecting: gsel.on, selected: gsel.ids.has(f.id), color: myc, onClick: (e) => { e.stopPropagation(); onPin(f); } }))),
+                    react_1.default.createElement("span", { className: "ft-fbody" + (gsel.on ? "" : " has-more") },
+                        gsel.on ? null : react_1.default.createElement(MoreButton, { onClick: () => setMenu(f), label: `「${f.name || "（名前なし）"}」の操作`, className: "ft-fmore absolute" }),
                         react_1.default.createElement("span", { className: "ft-fname font-display fs-subhead text-neutral-900" }, f.name || "（名前なし）"),
                         react_1.default.createElement("span", { className: "ft-fmeta" },
                             react_1.default.createElement("span", { className: "fs-label font-bold text-neutral-500 tabular-nums" },
@@ -28467,6 +28522,8 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
             }),
             null),
         react_1.default.createElement(PlanMenus, { menu: pm, setMenu: setPm, edit: pe, setEdit: setPe, del: pd, setDel: setPd, onChangePlan: onChangePlan, onDeletePlan: onDeletePlan }),
+        gsel.on ? react_1.default.createElement("div", { style: { height: 72 } }) : null,
+        react_1.default.createElement(SelectBar, { sel: gsel, list: sorted, emptyText: kind === "coll" ? "コレクションを選んでください" : "フォルダを選んでください", delBody: kind === "coll" ? "コレクションの中身も消えます。記録は消えません。" : "中の記録は消えません。フォルダだけがなくなります。" }),
         menu && (react_1.default.createElement(TypePickSheet, { title: menu.name || "フォルダ", types: ["__rename", "__delete"], danger: ["__delete"], labels: { __rename: "名前とアイコン", __delete: "このフォルダを削除" }, icons: { __rename: react_1.default.createElement(lucide_react_1.Pencil, { size: 22 }), __delete: react_1.default.createElement(lucide_react_1.Trash2, { size: 22 }) }, onCancel: () => setMenu(null), onPick: (k) => { const f = menu; setMenu(null); if (k === "__rename")
                 setEdit(f);
             else
@@ -32985,11 +33042,7 @@ function ImgColCell({ value, onChange, size = 40, plus, label }) {
                 a.blur(); setView(true); }, "aria-label": (label || "画像") + "を大きく見る", className: "ft-cimg-th ft-tap", style: box }, ce(Photo, { src: value, className: "block w-full h-full", style: { objectFit: "cover" } }))
             : ce("button", { type: "button", onClick: open, disabled: busy, "aria-label": (label || "画像") + "を追加", className: "ft-cimg-add ft-tap" + (plus ? " plus" : ""), style: plus ? undefined : box }, busy ? ce(Spinner, { size: 14 }) : ce(lucide_react_1.Plus, { size: plus ? 11 : 16 }), plus ? label : null),
         /* 拡大窓と削除の確かめは、画面のいちばん外へ（toRoot）。記録の画面の写真と同じ窓・同じ動き */
-        view && value ? toRoot(ce(PhotoViewer, { images: [value], index: 0, onClose: () => setView(false), actions: [
-                /* 写真をえらぶ画面は、押したその場で開くこと（setTimeout の中では、iPhone が開かないことがある） */
-                { label: "差し替える", icon: ce(lucide_react_1.Image, { size: 17 }), onTap: () => { open(); setView(false); } },
-                { label: "削除", danger: true, icon: ce(lucide_react_1.Trash2, { size: 17 }), onTap: () => { setView(false); askDel("この画像を削除しますか", () => onChange("")); } },
-            ] })) : null,
+        view && value ? toRoot(ce(PhotoViewer, { images: [value], index: 0, onClose: () => setView(false), onDelete: () => { setView(false); askDel("この画像を削除しますか", () => onChange("")); } })) : null,
         toRoot(askNode));
 }
 function CollCell({ t, c, color, onPatch, bare, auto }) {
@@ -33385,12 +33438,13 @@ function CollTable({ plan, color, patch }) {
     const rest = cols.filter((c) => c !== lead);
     const nDone = lead ? todo.filter((t) => colGet(t, lead)).length : 0;
     /* 10.80.0〜 表｜ギャラリー（コレクションごとに覚える）。1段目＝切り替え・並び替え・列、2段目＝件数・絞り込み */
-    const view = plan.view === "gallery" ? "gallery" : "table";
+    /* 10.94.0〜 ギャラリーが既定（左）。表は「表」をえらんだコレクションだけ（持ち主の指示） */
+    const view = plan.view === "table" ? "table" : "gallery";
     const GridI = (props) => ce("svg", { width: props.size, height: props.size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, ce("rect", { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }), ce("rect", { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }), ce("rect", { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }), ce("rect", { x: 14, y: 14, width: 7, height: 7, rx: 1.5 }));
     const TblI = (props) => ce("svg", { width: props.size, height: props.size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, ce("rect", { x: 3, y: 3, width: 18, height: 18, rx: 2 }), ce("path", { d: "M3 9h18M3 15h18M9 3v18" }));
     const tools = ce("div", { className: "ft-ctools2" },
         ce("div", { className: "ft-ctools" },
-            ce("div", { className: "ft-scope-seg ft-cview", role: "radiogroup", "aria-label": "見え方" }, [["table", TblI, "表"], ["gallery", GridI, "ギャラリー"]].map(([k, I, l]) => ce("button", { key: k, type: "button", role: "radio", "aria-checked": view === k, onClick: () => patch((p) => ({ ...p, view: k === "table" ? undefined : k })), className: "ft-tap" + (view === k ? " on" : "") }, ce(I, { size: 15 }), l))),
+            ce("div", { className: "ft-scope-seg ft-cview", role: "radiogroup", "aria-label": "見え方" }, [["gallery", GridI, "ギャラリー"], ["table", TblI, "表"]].map(([k, I, l]) => ce("button", { key: k, type: "button", role: "radio", "aria-checked": view === k, onClick: () => patch((p) => ({ ...p, view: k === "table" ? undefined : k })), className: "ft-tap" + (view === k ? " on" : "") }, ce(I, { size: 15 }), l))),
             ce("span", { className: "flex-1" }),
             ce("button", { type: "button", onClick: () => { sortOrig.current = { sort: plan.sort || null }; setSortOpen(true); }, className: "ft-plbl-add ft-tap", style: sort ? { background: color.soft, color: color.deep } : undefined }, ce(lucide_react_1.ArrowRightLeft, { size: 13, style: { transform: "rotate(90deg)" } }), sortCol ? `${sortCol.name} ${sort.dir === "asc" ? "▲" : "▼"}` : "並び替え"),
             ce("button", { type: "button", onClick: () => openCol(null), className: "ft-plbl-add ft-tap" }, ce(lucide_react_1.SlidersHorizontal, { size: 13 }), "列")),
@@ -33628,11 +33682,12 @@ function planItemRec(t) {
     const base = { id: "pi:" + t.id, __pi: t.id, type: "checklist", scope: t.date ? "day" : "stock", date: t.date || "", time: t.date ? (t.time || null) : null, endDate: t.date ? (t.endDate || "") : "", endTime: t.date ? (t.endTime || "") : "", byDue: !!(t.byDue && t.date), body: t.note || "", repeat: null };
     if (!sub.length)
         return { ...base, title: "", items: [{ id: t.id, text: t.text || "（名前なし）", done: !!t.done }] };
-    return { ...base, title: t.text || "（名前なし）", items: sub.map((s) => ({ id: s.id, text: s.text, done: !!s.done, due: s.date || "" })) };
+    return { ...base, title: t.text || "（名前なし）", items: sub.map((s) => ({ id: s.id, text: s.text, done: !!s.done, min: Number(s.min) || 0 })) }; /* 10.94.0〜 手順の期限（due）は出さない。かかる時間を出す */
 }
 /* 保存の前に整える。日付が無ければ、時刻・終了・締め切りも持たない。手順があれば、済みは手順で決まる */
 function planItemClean(t) {
-    const sub = planSub(t).filter((s) => String(s.text || "").trim() || s.date);
+    /* 10.94.0〜 手順の期限は持たない（前の版の date は消す）。かかる時間（min）を持つ */
+    const sub = planSub(t).filter((s) => String(s.text || "").trim()).map((s) => { const { date, ...rest } = s; return { ...rest, min: Number(s.min) || 0 }; });
     const out = { ...t, text: String(t.text || "").trim(), sub };
     if (!out.date)
         Object.assign(out, { time: null, endDate: "", endTime: "", byDue: false });
@@ -33702,7 +33757,7 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
                     ce(RowCard, { className: "mb-3" },
                         ce(SheetRow, { label: "終了日を締め切りにする", last: true, help: "「この日までにやる」になります。Today には締め切りの日に出ます。" },
                             ce(Switch, { on: !!rec.byDue, label: "終了日を締め切りにする", onChange: (v) => set(v ? { byDue: true, date: rec.date || todayStr(), endDate: rec.endDate || rec.date || todayStr() } : { byDue: false }) })))),
-                ce("div", { className: "mb-3" }, ce(ChecklistEditor, { items: rec.sub, onChange: (v) => set({ sub: v }), due: true, ph: "手順", addPh: "手順を追加" })),
+                ce("div", { className: "mb-3" }, ce(ChecklistEditor, { items: rec.sub, onChange: (v) => set({ sub: v }), ph: "手順", addPh: "手順を追加" }) /* 10.94.0〜 手順ごとの期限はやめ、記録のリストと同じ「かかる時間」（min）。持ち主の指示 */),
                 ce(TextArea, { value: rec.note || "", onChange: (e) => set({ note: e.target.value }), minRows: 2, placeholder: "メモ", className: "mb-3 ft-gap-tasknote" })),
             ce("div", { className: "shrink-0 bg-white border-t border-neutral-200 px-4 py-3 flex gap-2.5", style: SAFE_BOTTOM(12) },
                 ce("button", { type: "button", onClick: cancel, className: BTN_SECONDARY + " flex-1 btn-h-lg fs-body" }, "キャンセル"),
@@ -33794,7 +33849,8 @@ function PlanRail({ plan, color, onOpen }) {
         lines.push(ce("span", { key: "s" + t.id, className: "ft-rail-dot s", style: { top: y1 - 6, left: lx + 1, borderColor: col } }));
         if (x.e > x.s)
             lines.push(ce("span", { key: "e" + t.id, className: "ft-rail-dot e", style: { top: y2 - 6, left: lx + 1, background: col } }));
-        planSub(t).forEach((s) => { if (s.date && s.date > x.s && s.date < x.e)
+        /* 10.94.0〜 手順の期限はやめたので、線の上の点は出さない */
+        false && planSub(t).forEach((s) => { if (s.date && s.date > x.s && s.date < x.e)
             lines.push(ce("span", { key: "p" + s.id, className: "ft-rail-step" + (s.done ? " done" : ""), style: { top: Y(s.date) - 3, left: lx + 4, boxShadow: `0 0 0 1.5px ${col}` } })); });
         const left = lx + 18;
         const avail = Math.max(60, W - left - 8);
@@ -33823,13 +33879,13 @@ function PlanRail({ plan, color, onOpen }) {
    ・関連する記録 ＝ 記録の入力画面の「計画を選択」で結びつけた記録。計画の中の「予定」「メモ」の欄はやめた
      （5.0.0〜7.0.0 で入れた予定 plan.events は、残っていれば下に出す。足す入口は無い）
    ・コレクション ＝ 表（CollTable） */
-function HeroName({ value, onSave }) {
+function HeroName({ value, onSave, label = "コレクションの名前" }) {
     const [v, setV] = (0, react_1.useState)(value);
     (0, react_1.useEffect)(() => setV(value), [value]);
     return react_1.default.createElement(AutoText, { value: v, onChange: setV, onBlur: () => { const t = String(v || "").trim(); if (!t)
             setV(value);
         else if (t !== value)
-            onSave(t); }, placeholder: "名前", label: "コレクションの名前", className: "ft-phero-name ft-phero-edit font-display" });
+            onSave(t); }, placeholder: "名前", label, className: "ft-phero-name ft-phero-edit font-display" });
 }
 function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, onPin, onDone }) {
     const S = planSummary(plan, records);
@@ -33877,7 +33933,8 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
         ce("span", { className: "ft-phero-ic", style: { background: art ? iconBgOf(color) : color.soft, color: color.deep, borderColor: color.line } },
             ce(ItemIcon, { icon: plan.icon, size: 28, fallback: ce(isList ? lucide_react_1.ListTodo : lucide_react_1.Target, { size: 28 }), color: color })),
         /* 10.79.0〜 コレクションの名前は、押すとその場で直せる（字の欄）。空のまま離れたら元の名前に戻す */
-        ce("span", { className: "min-w-0 flex-1" }, isList ? ce(HeroName, { value: plan.name || "", onSave: (v) => patch((p) => ({ ...p, name: v })) }) : ce("span", { className: "ft-phero-name font-display" }, plan.name || "（名前なし）")));
+        /* 10.94.0〜 計画（ゴール）の名前も、押すとその場で直せる（コレクションと同じ） */
+        ce("span", { className: "min-w-0 flex-1" }, ce(HeroName, { value: plan.name || "", label: isList ? "コレクションの名前" : "計画の名前", onSave: (v) => patch((p) => ({ ...p, name: v })) })));
     if (isList)
         return ce("div", null, hero, ce(CollTable, { plan, color, patch }), linked);
     const flat = planOrdered(plan);
@@ -35133,6 +35190,14 @@ function AppMain() {
         return {
             folders,
             of: (id) => by.get(id) || FOLDER_NONE,
+            /* 10.94.0〜 記録をまとめてフォルダに入れる（探すの選ぶモードから）。folderIds ・recIds は id の並び */
+            addRecords: (folderIds, recIds) => {
+                const fs = new Set(folderIds || []);
+                if (!fs.size || !(recIds || []).length)
+                    return;
+                const now = new Date().toISOString();
+                setFolders((prev) => prev.map((f) => (fs.has(f.id) ? { ...f, picked: Array.from(new Set([...(f.picked || []), ...recIds])), updatedAt: now } : f)));
+            },
             add: (name) => {
                 const n = String(name || "").trim();
                 if (!n)
@@ -35198,8 +35263,8 @@ function AppMain() {
                                             react_1.default.createElement(TodayScreen, { records: records, plans: plans, onOpenBackup: () => setBackupOpen(true), order: recOrderOf(prefs, "today"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "today", v)), onEdit: openEdit, onToggleItem: toggleItem, onOpenDay: (d) => setDayOpen(d), onOpenPlan: (p) => setPlanOpen(p.id), onAddScoped: addScoped, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, onViewDate: setViewDate, onSwapScoped: swapScoped, onSaveRecord: saveRecord, onNewInk: () => askInk({ ...emptyRecord("memo", viewDate || todayStr()) }), resetSig: todayReset }))),
                                         tab === "find" && (react_1.default.createElement(FindScreen, { records: records, order: recOrderOf(prefs, "find"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "find", v)), onEdit: openEdit, onToggleItem: toggleItem, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, resetSig: tabReset.find || 0 })),
                                         tab === "note" && react_1.default.createElement(NoteScreen, { records: records, onOpen: (r) => setNoteOpen(r.id), onNew: () => askInk({ ...emptyRecord("memo", todayStr()) }) }),
-                                        tab === "plan" && (react_1.default.createElement(PlanScreen, { plans: plans, records: records, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, sort: prefs.sortOrder, onSort: (v) => savePrefs((p) => ({ ...p, sortOrder: v })), onAdd: onFab, resetSig: tabReset.plan || 0 })),
-                                        tab === "folder" && (react_1.default.createElement(FolderScreen, { folders: folders, records: records, plans: plans, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, kind: folderKind, onKind: setFolderKind, onAdd: onFab, sort: prefs.folderSortOrder, onSort: (v) => savePrefs((p) => ({ ...p, folderSortOrder: v })), onPin: togglePinFolder, onOpen: (f) => setFolderOpen(f.id), onChange: changeFolder, onDelete: deleteFolder, resetSig: tabReset.folder || 0 }))))),
+                                        tab === "plan" && (react_1.default.createElement(PlanScreen, { plans: plans, records: records, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, sort: prefs.sortOrder, onSort: (v) => savePrefs((p) => ({ ...p, sortOrder: v })), onAdd: onFab, onSelecting: setSelecting, resetSig: tabReset.plan || 0 })),
+                                        tab === "folder" && (react_1.default.createElement(FolderScreen, { folders: folders, records: records, plans: plans, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, kind: folderKind, onKind: setFolderKind, onAdd: onFab, sort: prefs.folderSortOrder, onSort: (v) => savePrefs((p) => ({ ...p, folderSortOrder: v })), onPin: togglePinFolder, onOpen: (f) => setFolderOpen(f.id), onChange: changeFolder, onDelete: deleteFolder, onSelecting: setSelecting, resetSig: tabReset.folder || 0 }))))),
                                 loaded && !selecting && tab !== "find" && (react_1.default.createElement("button", { type: "button", onClick: onFab, "aria-label": tab === "plan" ? "計画を追加" : tab === "folder" ? (folderKind === "coll" ? "コレクションを追加" : "フォルダを追加") : tab === "note" ? "新しいページ" : "記録する", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center ft-tap ft-fab z-40 card-soft" + (tab === "today" ? " ft-fab-today" : ""), style: { bottom: "calc(var(--ft-nav-h) + 40px)" } }, react_1.default.createElement(lucide_react_1.Plus, { size: 26 }))),
                                 loaded && react_1.default.createElement(BottomNav, { active: tab, badges: { plan: planBadge }, onChange: (k) => {
                                         if (k === "today")
