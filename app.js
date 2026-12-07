@@ -24643,7 +24643,7 @@ function KindsSheet({ kinds: initial, onCancel, onDone }) {
             ce("div", { className: "ft-shead first" }, ce("p", { className: "ft-psheet-k" }, "種類")),
             ce("div", { className: "ft-ccols" }, kinds.map((k) => ce("div", { key: k.id, ref: setRow(k.id), style: rowStyle(k.id), className: "ft-ccolw" + (dragId === k.id ? " drag" : "") },
                 ce("div", { className: "ft-ccol ft-krow" },
-                    ce("button", { type: "button", disabled: arrange, onClick: () => setEdit({ ...k }), className: "ft-krow-b ft-tap", "aria-label": k.name + "を直す" },
+                    ce("button", { type: "button", disabled: arrange, onClick: () => setEdit({ ...k }), className: "ft-krow-b ft-tap ft-tap-card", "aria-label": k.name + "を直す" },
                         ce(KindBadge, { kind: k, size: 32, icon: 18 }),
                         ce("span", { className: "ft-krow-n" },
                             ce("b", null, k.name),
@@ -26273,7 +26273,7 @@ function MonthView({ year, month, records, onOpenDay, onToggleItem, onEdit, onPi
                 const nList = rest.filter((r) => r.type === "checklist").length, nMemo = rest.length - nList, nPlan = planDayItems(planCtx.plans, ds).length;
                 /* 件数は書かない（10.50.0〜。しるしだけ。あれば出る） */
                 const cnt = (t, n) => n > 0 ? react_1.default.createElement("span", { key: t, className: "c" }, typeIcon(t, fill ? 11 : 8), null) : null;
-                return (react_1.default.createElement("button", { key: ds, type: "button", onClick: () => setSel(ds), "aria-label": fmtDate(ds), className: "min-h-[40px] border-b border-r border-neutral-100 px-0.5 pt-1 pb-1 flex flex-col items-stretch text-left ft-tap "
+                return (react_1.default.createElement("button", { key: ds, type: "button", onClick: () => setSel(ds), "aria-label": fmtDate(ds), className: "min-h-[40px] border-b border-r border-neutral-100 px-0.5 pt-1 pb-1 flex flex-col items-stretch text-left ft-tap ft-tap-card "
                         + (isSel ? "bg-th-50" : "hover:bg-neutral-50") },
                     react_1.default.createElement("span", { className: "flex h-6 mb-0.5 items-center justify-start gap-1 min-w-0" },
                         /* 件数のしるしは、縦でも横でも日付の右（10.49.0〜。前は縦だけ帯の下で、日によって高さがちがった） */
@@ -27863,12 +27863,12 @@ function StepCard({ step, onChange, onUpdate, onEdit, onPin, inset }) {
                         react_1.default.createElement("button", { type: "button", onClick: onEdit, onPointerDown: (e) => e.stopPropagation(), "aria-label": "編集", className: "w-8 h-8 flex items-center justify-center rounded-full text-neutral-500 hover:text-th-800 ft-tap ft-tap-icon", style: { background: "#F3F3F5" } },
                             react_1.default.createElement(lucide_react_1.Pencil, { size: 16 })))),
                 /* タイトルの段：左端のチェックが無くなったぶん、左詰めでカード幅いっぱいに */
-                react_1.default.createElement("button", { type: "button", onClick: onEdit, className: "block w-full text-left ft-tap rounded-lg" },
+                react_1.default.createElement("button", { type: "button", onClick: onEdit, className: "block w-full text-left ft-tap ft-tap-card rounded-lg" },
                     react_1.default.createElement("span", { className: "block ft-input font-bold break-words "
                             + (allDone ? "line-through text-neutral-400" : "text-neutral-900") }, step.title || react_1.default.createElement("span", { className: "text-neutral-300" }, "（名前なし）"))),
                 items.length > 0 && (react_1.default.createElement("div", { className: "mt-1.5 mb-1" },
                     react_1.default.createElement(ProgressLine, { done: doneCount, total: items.length, items: items, color: color, strong: doneCount === items.length })))),
-            items.length > 0 && (react_1.default.createElement("div", { className: "-ml-1.5 space-y-[2px]" }, items.map((it) => (react_1.default.createElement(TapOnceButton, { key: it.id, onTap: () => toggleItem(it.id), className: "w-full flex items-start gap-2.5 text-left px-1.5 py-1 min-h-[36px] rounded-xl ft-tap" },
+            items.length > 0 && (react_1.default.createElement("div", { className: "-ml-1.5 space-y-[2px]" }, items.map((it) => (react_1.default.createElement(TapOnceButton, { key: it.id, onTap: () => toggleItem(it.id), className: "w-full flex items-start gap-2.5 text-left px-1.5 py-1 min-h-[36px] rounded-xl ft-tap ft-tap-card" },
                 react_1.default.createElement("span", { className: "w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center mt-0.5", style: it.done ? { background: color.mid, borderColor: color.mid } : { borderColor: "#C4C4C4" } }, it.done && react_1.default.createElement("span", { key: "on", className: "flex ft-check-in text-white" },
                     react_1.default.createElement(lucide_react_1.Check, { size: 12, strokeWidth: 3.5, className: "thick" }))),
                 react_1.default.createElement("span", { className: "fs-body leading-snug flex-1 min-w-0 break-words " + (it.done ? "text-neutral-400 line-through" : "text-neutral-800") }, it.text),
@@ -32171,7 +32171,7 @@ function WeekBoard({ start, records, selected, onSelect, fill }) {
                     top || bot ? ce("b", { className: "nd" }) : null,
                     x.a === i ? ce("i", { className: "cn", style: { width: laneBox - cx - 2 } }) : null);
             });
-            return ce("button", { key: d, type: "button", onClick: () => onSelect(d), "aria-label": fmtDate(d), "aria-pressed": d === selected, className: "ft-wv-row ft-tap" + (d === selected ? " sel" : "") + (w === 0 || w === 6 ? " we" : "") + (d === today ? " t" : "") },
+            return ce("button", { key: d, type: "button", onClick: () => onSelect(d), "aria-label": fmtDate(d), "aria-pressed": d === selected, className: "ft-wv-row ft-tap ft-tap-card" + (d === selected ? " sel" : "") + (w === 0 || w === 6 ? " we" : "") + (d === today ? " t" : "") },
                 ce("span", { className: "ft-wr-d" + (w === 0 ? " sun" : w === 6 ? " sat" : "") }, ce("span", { className: "n tabular-nums" }, Number(d.slice(8, 10))), ce("span", { className: "w" }, WEEK_LABELS[w])),
                 laneBox ? ce("span", { className: "ft-wv-lanes", style: { width: laneBox } }, lanes) : null,
                 /* 何もない日は空のまま（10.37.0〜。前は短い灰の横線を出していたが、串の線とまぎらわしかった） */
@@ -32187,7 +32187,7 @@ function WeekBoard({ start, records, selected, onSelect, fill }) {
                 return ce("span", { key: "b" + x.r.id, className: "ft-wr-span" + (ol ? " ol" : "") + (or ? " or" : ""), style: { background: c.mid } }, x.r.type === "checklist" ? "□ " : "", recordTitle(x.r));
             });
             const chips = chipsOf(d);
-            return ce("button", { key: d, type: "button", onClick: () => onSelect(d), "aria-label": fmtDate(d), "aria-pressed": d === selected, className: "ft-wr-row ft-tap" + (d === selected ? " sel" : "") + (w === 0 || w === 6 ? " we" : "") + (d === today ? " t" : "") },
+            return ce("button", { key: d, type: "button", onClick: () => onSelect(d), "aria-label": fmtDate(d), "aria-pressed": d === selected, className: "ft-wr-row ft-tap ft-tap-card" + (d === selected ? " sel" : "") + (w === 0 || w === 6 ? " we" : "") + (d === today ? " t" : "") },
                 ce("span", { className: "ft-wr-d" + (w === 0 ? " sun" : w === 6 ? " sat" : "") }, ce("span", { className: "n tabular-nums" }, Number(d.slice(8, 10))), ce("span", { className: "w" }, WEEK_LABELS[w])),
                 ce("span", { className: "ft-wr-items" }, spans, chips, !spans.length && !chips.length ? ce("span", { className: "ft-wr-none" }) : null));
         }));
@@ -33284,7 +33284,7 @@ function ColSettings({ order, setCols, onName, askDel, customW, onResetW, onCanc
                 customW ? ce("button", { type: "button", onClick: onResetW, className: "ft-sreset2 ft-tap" }, ce(lucide_react_1.RotateCcw, { size: 14 }), "幅を初期に戻す") : null),
             ce("div", { className: "ft-ccols" }, order.map((c) => ce("div", { key: c.id, ref: setRow(c.id), style: rowStyle(c.id), className: "ft-ccolw" + (dragId === c.id ? " drag" : "") },
                 ce("div", { className: "ft-ccol" },
-                    ce("button", { type: "button", onClick: () => setEdit({ col: c }), className: "ft-colrow ft-tap", "aria-label": `「${c.name}」の列を直す` },
+                    ce("button", { type: "button", onClick: () => setEdit({ col: c }), className: "ft-colrow ft-tap ft-tap-card", "aria-label": `「${c.name}」の列を直す` },
                         ce("span", { className: "ft-ccol-ic2" }, colTypeIcon(c.type, 16)),
                         ce("span", { className: "ft-colrow-n" }, ce("b", null, c.name), ce("small", null, sub(c))),
                         ce(lucide_react_1.ChevronRight, { size: 17, className: "text-neutral-400 shrink-0" })),
@@ -33364,7 +33364,7 @@ function CollGallery({ plan, rows, order, lead, color, patchRow, onOpen, onAddIm
     const art = plan.icon && ICON_ART[plan.icon];
     const fallback = ce("span", { className: "ft-gcover-ic", style: { color: color.line } }, ce(ItemIcon, { icon: plan.icon, size: 30, fallback: ce(lucide_react_1.ListTodo, { size: 30 }), color: { ...color, deep: color.line } }));
     return ce("div", { className: "ft-gallery" }, rows.map((t) => ce("div", { key: t.id, role: "button", tabIndex: 0, onClick: () => onOpen(t.id), onKeyDown: (e) => { if (e.key === "Enter")
-            onOpen(t.id); }, className: "ft-galcard ft-tap" },
+            onOpen(t.id); }, className: "ft-galcard ft-tap ft-tap-card" }, /* 10.99.0〜 札の決まりにそろえる（前は .ft-tap だけで、ボタン用の縮み 0.955 と暗さが付き、強く沈んで見えた） */
         ce(CoverPick, { value: coverC ? colGet(t, coverC) : "", label: t.text, fallback, onPick: (v) => { if (coverC)
                 patchRow(t.id, colSet(t, coverC, v));
             else
@@ -33686,14 +33686,14 @@ function CollTable({ plan, color, patch }) {
             ce("div", { className: "ft-shead first" }, ce("p", { className: "ft-psheet-k" }, "並べる列と順番"),
                 sort ? ce("button", { type: "button", onClick: () => setSort(null), className: "ft-sreset2 ft-tap" }, ce(lucide_react_1.RotateCcw, { size: 14 }), "初期に戻す") : null),
             ce("div", { className: "ft-sopts" },
-                ce("button", { type: "button", "aria-pressed": !sort, onClick: () => setSort(null), className: "ft-sopt ft-tap" + (!sort ? " on" : "") },
+                ce("button", { type: "button", "aria-pressed": !sort, onClick: () => setSort(null), className: "ft-sopt ft-tap ft-tap-card" + (!sort ? " on" : "") },
                     ce("span", { className: "ft-sopt-r", style: !sort ? { borderColor: color.deep } : undefined }, !sort ? ce("i", { style: { background: color.deep } }) : null),
                     ce("span", { className: "ft-sopt-ic", "aria-hidden": true }, ce(lucide_react_1.Clock, { size: 15 })),
                     ce("span", { className: "ft-sopt-t" }, "足した順"),
                     ce("small", null, "初期")),
                 [nameC, ...cols.filter((c) => c.type !== "image")].map((c) => { const on = !!sort && sort.col === c.id; const L = sortDirShort(c); return ce("div", { key: c.id, className: "ft-sopt ft-sopt2" + (on ? " on" : "") },
                     ce("button", { type: "button", "aria-pressed": on, onClick: () => { if (!on)
-                            setSort(c.id, sortDefaultDir(c)); }, className: "ft-sopt-main ft-tap" },
+                            setSort(c.id, sortDefaultDir(c)); }, className: "ft-sopt-main ft-tap ft-tap-card" },
                         ce("span", { className: "ft-sopt-r", style: on ? { borderColor: color.deep } : undefined }, on ? ce("i", { style: { background: color.deep } }) : null),
                         ce("span", { className: "ft-sopt-ic", "aria-hidden": true }, colTypeIcon(c.type)),
                         ce("span", { className: "ft-sopt-t" }, c.name)),
