@@ -22982,7 +22982,7 @@ function FolderPickDialog({ title, selected, folders, onApply, onCancel, onCreat
                         react_1.default.createElement(lucide_react_1.Plus, { size: 15 }),
                         " 作る"))),
                 note && react_1.default.createElement("p", { className: "fs-label text-neutral-500 mt-2" }, note)),
-            react_1.default.createElement("div", { className: "ft-sheet-body overflow-y-auto px-4 py-3" }, shown.length === 0 ? (react_1.default.createElement("p", { className: "fs-body-sm text-neutral-500 py-6 text-center leading-relaxed" }, list.length === 0 ? (onCreate ? "まだフォルダがありません。上の欄に名前を入れて「作る」を押すと、ここに並びます。" : "まだフォルダがありません。") : "見つかりません。")) : (react_1.default.createElement("div", { className: "flex flex-wrap gap-1.5" }, shown.map((f) => {
+            react_1.default.createElement("div", { className: "ft-sheet-body overflow-y-auto px-4 py-3" }, shown.length === 0 ? (react_1.default.createElement("p", { className: "fs-body-sm text-neutral-500 py-6 text-center leading-relaxed" }, list.length === 0 ? (onCreate ? "まだフォルダがありません" : "まだフォルダがありません。") : "見つかりません。")) : (react_1.default.createElement("div", { className: "flex flex-wrap gap-1.5" }, shown.map((f) => {
                 const on = picked.includes(f.id);
                 return (react_1.default.createElement("button", { key: f.id, type: "button", onClick: () => toggle(f.id), "aria-pressed": on, className: "fs-body-sm font-bold px-3.5 py-2 rounded-full border ft-tap inline-flex items-center gap-1.5 "
                         + (on ? "border-th-800 bg-th-800 text-white" : "border-neutral-200 bg-white text-neutral-600") },
@@ -28634,7 +28634,7 @@ function RecOrderSheet({ draft, onCancel, onDone }) {
                 ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, s.label),
                 s.sub ? ce("span", { className: "block fs-caption text-neutral-500 truncate" }, s.sub) : null),
             ce(PillTabs, { sm: true, className: "ft-pill-s2 shrink-0", tabs: SORT_RECORD_OPTIONS.map((o) => ({ key: o.value, label: o.label.replace("順", "") })), value: d[s.key], onChange: (v) => setD((x) => ({ ...x, [s.key]: v })) })))),
-        ce("p", { className: "fs-caption text-neutral-500 mt-2 px-1" }, "それぞれの画面の並び順の釦で変えても、ここに反映されます。"));
+        null /* 10.98.0〜 使い方の一言はやめた */);
 }
 function ColorsSheet({ draft, onCancel, onDone }) {
     const ce = react_1.default.createElement;
@@ -33645,7 +33645,7 @@ function CollTable({ plan, color, patch }) {
             setFrozen(lastRows.current.map((t) => t.id)); }, onBlur: (e) => { if (frozen && !isEditField(e.relatedTarget))
             setFrozen(null); } },
         ce(TextArea, { bare: true, value: plan.memo || "", onChange: (e) => patch((p) => ({ ...p, memo: e.target.value })), minRows: 1, rows: 1, placeholder: "メモ", className: "ft-cmemo" }),
-        ce(CollAddBox, { color: color, onAdd: add, placeholder: "書いて Enter で追加" }),
+        ce(CollAddBox, { color: color, onAdd: add, placeholder: "新しい行" }),
         tools, ce("div", { className: "ft-cbody", ...cSwipe }, body),
         /* 行の紙（7.9.0〜）：下は「キャンセル・削除・保存」。直したものはその場で入るが、キャンセル（✕・外を押す も同じ）なら、
            この紙で開いた行を、開いたときの中身へ戻す（前後の行へ移って直したぶんも） */
@@ -33698,7 +33698,7 @@ function CollTable({ plan, color, patch }) {
                         ce("span", { className: "ft-sopt-ic", "aria-hidden": true }, colTypeIcon(c.type)),
                         ce("span", { className: "ft-sopt-t" }, c.name)),
                     ce("span", { className: "ft-sopt-dirs", role: "group", "aria-label": `「${c.name}」の順番` }, ["asc", "desc"].map((d, k) => { const sel = on && sort.dir === d; return ce("button", { key: d, type: "button", "aria-pressed": sel, onClick: () => setSort(c.id, d), className: "ft-tap" + (sel ? " on" : ""), style: sel ? { background: color.deep, color: "#fff" } : undefined }, L[k]); }))); })),
-            ce("p", { className: "ft-shint" }, "列の名前を押すと、その列で並べます。右の札で順番を変えられます。")) : null,
+            null /* 10.98.0〜 使い方の一言はやめた（持ち主の指示） */) : null,
         /* 選択肢を編集（9.3.0〜）：マスのえらぶ欄の「選択肢を編集…」・選択肢がまだ無いマスから開く。中身は列の設定と同じ OptEditor。
            下の帯は［キャンセル］［完了］（キャンセルで開いたときの選択肢へ戻す） */
         optCol ? ce(SheetDialog, { title: `「${optCol.name}」の選択肢`, confirmLabel: "完了",
@@ -35004,7 +35004,7 @@ function AppMain() {
         const g = getGoogleSync();
         if (g)
             g.dismissLogin();
-        tell("雲を押すと同期します", 3200);
+        /* 10.98.0〜「雲を押すと同期します」は出さない（操作は持ち主がわかっている。持ち主の指示）。雲の「！」だけで知らせる */
     }, [bootDone, syncSt.enabled, syncSt.askLogin]); // eslint-disable-line
     const syncUi = (0, react_1.useMemo)(() => ({ open: () => setSyncSheet("open") }), []);
     const closeSyncSheet = (0, react_1.useCallback)(() => {
