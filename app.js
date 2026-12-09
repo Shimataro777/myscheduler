@@ -32461,17 +32461,6 @@ function planDayItems(plans, date) {
 }
 /* その日が「いつまでに」の計画 */
 function planGoalsOn(plans, date) { return (plans || []).filter((p) => planOnCal(p) && p.goalDate === date); }
-/* 計画のタブに付ける数。やる日が今日か、過ぎたのに済んでいないもの */
-function planDueCount(plans, today) {
-    let n = 0;
-    (plans || []).filter((p) => !p.doneAt && p.kind !== "list").forEach((p) => planTodo(p).forEach((t) => {
-        if (planItemDay(t) && planItemDay(t) <= today && !t.done)
-            n++;
-        planSub(t).forEach((s) => { if (s.date && s.date <= today && !s.done)
-            n++; });
-    }));
-    return n;
-}
 function planSecs(p) {
     const out = [];
     (Array.isArray(p.secs) ? p.secs : []).forEach((s) => { if (s && !out.includes(s))
@@ -32709,7 +32698,7 @@ function PlanTaskRow({ t, color, onPatch, onRemove, onChecked, just }) {
     const today = todayStr();
     const [askDel, askNode] = useAskDel();
     const sub = planSub(t);
-    const late = !t.done && t.date && t.date < today;
+    const late = !t.done && !!planItemDay(t) && planItemDay(t) < today; /* 締め切りにしたものは終了日で（11.0.1〜） */
     const hasNote = !!String(t.note || "").trim();
     const [openSub, setOpenSub] = (0, react_1.useState)(false);
     const [openNote, setOpenNote] = (0, react_1.useState)(false);
@@ -34184,7 +34173,14 @@ function planDayTasks(plans, date) {
     /* 計画が持つ予定（5.0.0〜）。印は付けない（ev） */
     (plans || []).filter(planOnCal).forEach((p) => planEvents(p).forEach((e) => { if (e.date === date)
         slot(p).items.push({ id: e.id, text: e.title || "（名前なし）", ev: true }); }));
-    planDayItems(plans, date).forEach((x) => slot(x.p).items.push({ id: x.t.id, text: x.label, done: !!x.t.done }));
+    /* 手順のあるやること（11.0.1〜）：名前には印を付けず、下に手順を並べて1つずつ印を付ける。
+       済みは手順で決まる（planItemClean・planItemRec と同じ）ので、名前に印を付けられると、見えない手順と食い違う */
+    planDayItems(plans, date).forEach((x) => {
+        const sub = planSub(x.t);
+        slot(x.p).items.push(sub.length
+            ? { id: x.t.id, text: x.label, done: sub.every((s) => s.done), steps: sub.map((s) => ({ id: s.id, text: s.text || "（名前なし）", done: !!s.done })) }
+            : { id: x.t.id, text: x.label, done: !!x.t.done });
+    });
     return [...m.values()];
 }
 function PlanDayCards({ date, withLabel, dashUp, dashDn }) {
@@ -34205,7 +34201,11 @@ function PlanDayCards({ date, withLabel, dashUp, dashDn }) {
                 ce("div", { className: "min-w-0 rounded-2xl bg-white card-soft ft-pday" },
                     ce("button", { type: "button", onClick: () => ctx.open(p.id), className: "ft-pday-h ft-tap", style: { color: c.deep } },
                         ce(lucide_react_1.Target, { size: 14 }), ce("span", null, p.name || "（名前なし）"), goal ? ce("em", { style: { background: c.soft } }, "ゴールの日") : null, ce(lucide_react_1.ChevronRight, { size: 15, className: "opacity-60" })),
-                    items.length ? ce("div", { className: "-ml-1.5" }, items.map((t) => t.ev ? ce("div", { key: t.id, className: "ft-pday-ev" }, ce(lucide_react_1.CalendarDays, { size: 16, style: { color: c.deep } }), ce("span", null, t.text)) : ce(CheckRow, { key: t.id, item: t, size: "l", onToggle: () => ctx.toggle(p.id, t.id) }))) : null));
+                    items.length ? ce("div", { className: "-ml-1.5" }, items.map((t) => t.ev ? ce("div", { key: t.id, className: "ft-pday-ev" }, ce(lucide_react_1.CalendarDays, { size: 16, style: { color: c.deep } }), ce("span", null, t.text))
+                        : t.steps ? ce("div", { key: t.id, className: "ft-pday-st" + (t.done ? " done" : "") },
+                            ce("div", { className: "ft-pday-sth" }, ce("span", { className: "t" }, t.text), ce("span", { className: "n tabular-nums" }, t.steps.filter((s) => s.done).length + "/" + t.steps.length)),
+                            t.steps.map((s) => ce(CheckRow, { key: s.id, item: s, size: "l", onToggle: () => ctx.toggle(p.id, s.id) })))
+                        : ce(CheckRow, { key: t.id, item: t, size: "l", onToggle: () => ctx.toggle(p.id, t.id) }))) : null));
         }));
 }
 function BottomNav({ active, onChange, badges }) {
@@ -35346,8 +35346,7 @@ function AppMain() {
         });
     }, [settingsOpen, tagScreenOpen, backupOpen, helpOpen]); // eslint-disable-line
     const theme = THEMES.find((t) => t.key === prefs.theme) || THEMES[0];
-    /* 計画のタブに付ける数（3.0.0〜）＝ やる日が今日か、過ぎたのにまだ済んでいない「やること」 */
-    const planBadge = (0, react_1.useMemo)(() => planDueCount(plans, todayStr()), [plans]);
+    /* 計画のタブに数は付けない（11.0.1〜）。今日やるものは Today で見る */
     (0, react_1.useEffect)(() => { tell(""); }, [editing, dayOpen, planOpen, folderOpen, settingsOpen, backupOpen, tagScreenOpen, helpOpen, tab]); // eslint-disable-line
     /* フォルダの受け渡し（4.0.0〜）。of(記録 id) ＝ その記録が入っているフォルダ。add(名前) ＝ その場で作る（同じ名前があれば、それを返す） */
     const folderCtx = (0, react_1.useMemo)(() => {
@@ -35435,7 +35434,7 @@ function AppMain() {
                                         tab === "plan" && (react_1.default.createElement(PlanScreen, { plans: plans, records: records, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, sort: prefs.sortOrder, onSort: (v) => savePrefs((p) => ({ ...p, sortOrder: v })), onAdd: onFab, onSelecting: setSelecting, resetSig: tabReset.plan || 0 })),
                                         tab === "folder" && (react_1.default.createElement(FolderScreen, { folders: folders, records: records, plans: plans, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, kind: folderKind, onKind: setFolderKind, onAdd: onFab, sort: prefs.folderSortOrder, onSort: (v) => savePrefs((p) => ({ ...p, folderSortOrder: v })), onPin: togglePinFolder, onOpen: (f) => setFolderOpen(f.id), onChange: changeFolder, onDelete: deleteFolder, onSelecting: setSelecting, resetSig: tabReset.folder || 0 }))))),
                                 loaded && !selecting && tab !== "find" && (react_1.default.createElement("button", { type: "button", onClick: onFab, "aria-label": tab === "plan" ? "計画を追加" : tab === "folder" ? (folderKind === "coll" ? "コレクションを追加" : "フォルダを追加") : tab === "note" ? "新しいページ" : "記録する", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center ft-tap ft-fab z-40 card-soft" + (tab === "today" ? " ft-fab-today" : ""), style: { bottom: "calc(var(--ft-nav-h) + 40px)" } }, react_1.default.createElement(lucide_react_1.Plus, { size: 26 }))),
-                                loaded && react_1.default.createElement(BottomNav, { active: tab, badges: { plan: planBadge }, onChange: (k) => {
+                                loaded && react_1.default.createElement(BottomNav, { active: tab, onChange: (k) => {
                                         if (k === "today")
                                             setTodayReset((n) => n + 1);
                                         /* いま開いているタブをもう一度押した → その画面の上へ／デフォルトへ（useTabReturn） */
