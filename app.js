@@ -18624,7 +18624,14 @@ function doneRatio(r) {
 }
 /* 日をまたぐ予定かどうか。終わりの日が、始まりの日より後ろにあるもの */
 function spansDays(r) {
-    return r && (r.type === "schedule" || r.type === "checklist") && !r.byDue && r.endDate && r.date && r.endDate > r.date;
+    return r && ((r.type === "schedule" && !r.byDue) || (r.type === "checklist" && !listIsDue(r))) && r.endDate && r.date && r.endDate > r.date;
+}
+/* リストは、終了日があれば締め切り（11.1.0〜。持ち主の指示）。
+   予定の「何日〜何日」は、そのあいだずっと予定がある（期間の帯）。リスト・計画のやることの「何日〜何日」は、そのあいだにこなす＝終了日が締め切り。
+   **リストに「終了日を締め切りにする」の切り替えを戻さないこと。** 前の版で付けた byDue（終了日が開始日と同じもの）も締め切りとして読む。
+   週ぜんたい・月ぜんたいのリストは対象外（終了日を持たない） */
+function listIsDue(r) {
+    return !!(r && r.type === "checklist" && (!r.scope || r.scope === "day") && r.date && (r.byDue || (r.endDate && r.endDate > r.date)));
 }
 /* ============================================================
    期限のあるリスト（3.1.0〜）。「1日〜5日のあいだにやる」ではなく「5日までにやる」。
@@ -18634,7 +18641,7 @@ function spansDays(r) {
    ・週・月のこよみには、期限の日（と、過ぎたあとは今日）にだけ出す（calShows）
    **期間と同じ見せ方（帯）にしないこと。** 5日ぶんの帯になると「5日かけてやる」に見える
    ============================================================ */
-const dueOf = (r) => (r && (r.type === "checklist" || r.type === "schedule") && r.byDue ? (r.endDate || r.date || "") : "");
+const dueOf = (r) => (r && ((r.type === "schedule" && r.byDue) || listIsDue(r)) ? (r.endDate || r.date || "") : "");
 /* 済んだか。リスト＝やることがぜんぶ済み（1つも無いときは済みにしない）、スケジュール＝「済み」の印（dueDone） */
 const listAllDone = (r) => { if (r && r.type === "schedule")
     return !!r.dueDone; const it = (r && r.items) || []; return it.length > 0 && it.every((i) => i.done); };
@@ -24492,16 +24499,13 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                                 react_1.default.createElement(DateInput, { pill: true, value: rec.date, onChange: (e) => set({ date: e.target.value }) }),
                                 react_1.default.createElement("span", { className: isAllDay(rec) ? "opacity-40 pointer-events-none" : "" },
                                     react_1.default.createElement(TimeInput, { pill: true, value: rec.time, placeholder: "\u6642\u523B", onChange: (v) => setStart(v) })))),
-                        react_1.default.createElement(SheetRow, { label: "\u7D42\u4E86", last: true },
+                        react_1.default.createElement(SheetRow, { label: "\u7D42\u4E86", last: true, help: (!rec.scope || rec.scope === "day") ? "終了日を開始日より後にすると「この日までにやる」リストになります。カレンダーには締め切りの日にだけ出て、済むまで毎日の一覧に残ります。" : undefined },
                             react_1.default.createElement("span", { className: "flex items-center gap-2" },
-                                react_1.default.createElement(DateInput, { pill: true, value: rec.endDate || rec.date, onChange: (e) => set({ endDate: e.target.value }) }),
+                                react_1.default.createElement(DateInput, { pill: true, value: rec.endDate || rec.date, onChange: (e) => { const v = e.target.value; set(v && rec.date && v > rec.date && (!rec.scope || rec.scope === "day") ? { endDate: v, repeat: { freq: "none", days: [], until: "", skip: [] } } : { endDate: v }); } }),
                                 react_1.default.createElement("span", { className: isAllDay(rec) ? "opacity-40 pointer-events-none" : "" },
                                     react_1.default.createElement(TimeInput, { pill: true, value: rec.endTime, placeholder: "\u6642\u523B", onChange: (v) => set({ endTime: v }) }))))),
-                    /* 期限（3.1.0〜）。終了日を「この日までに」として扱う。週ぜんたい・月ぜんたいのリストには出さない */
-                    (!rec.scope || rec.scope === "day") && react_1.default.createElement(RowCard, { className: "mb-3" },
-                        react_1.default.createElement(SheetRow, { label: "\u7D42\u4E86\u65E5\u3092\u7DE0\u3081\u5207\u308A\u306B\u3059\u308B", last: true, help: "「この日までにやる」リストになります。カレンダーには締め切りの日にだけ出て、済むまで毎日の一覧に残ります。すべて済むと、済ませた日にだけ残ります。" },
-                            react_1.default.createElement(Switch, { on: !!rec.byDue, label: "\u7D42\u4E86\u65E5\u3092\u7DE0\u3081\u5207\u308A\u306B\u3059\u308B", onChange: (v) => set(v ? { byDue: true, endDate: rec.endDate || rec.date, repeat: { freq: "none", days: [], until: "", skip: [] } } : { byDue: false }) }))),
-                    !rec.byDue && react_1.default.createElement(RepeatRow, { value: rec.repeat, onChange: (v) => set({ repeat: v }), scope: rec.scope }))),
+                    /* 「終了日を締め切りにする」の切り替えはやめた（11.1.0〜）。終了日があれば締め切り（listIsDue） */
+                    !dueOf(rec) && react_1.default.createElement(RepeatRow, { value: rec.repeat, onChange: (v) => set({ repeat: v }), scope: rec.scope }))),
                 /* ---- ③やることを追加 ④メモ。
                    ③→④の間だけ、ふだんの余白（mb-3）に加えて、めやす2行ぶんを足す（ft-gap-tasknote） ---- */
                 rec.type === "checklist" && (react_1.default.createElement("div", { className: "mb-3" },
@@ -32488,14 +32492,18 @@ function planCardLine(p, S) {
    Today に出すのは計画（目標）の「やる日」だけ */
 const planOnCal = (p) => !p.doneAt && p.kind !== "list";
 /* 計画のリストの1つが、Today などに出る日（10.75.0〜）。締め切りにしたものは終了日、ほかは開始日 */
-const planItemDay = (t) => (t && t.date ? (t.byDue ? (t.endDate || t.date) : t.date) : "");
+/* 計画のやることが締め切りか（11.1.0〜）。リストと同じ：終了日が開始日より後なら締め切り。前の版の byDue も締め切り */
+const planItemDue = (t) => !!(t && t.date && (t.byDue || (t.endDate && t.endDate > t.date)));
+const planItemDay = (t) => (t && t.date ? (planItemDue(t) ? (t.endDate || t.date) : t.date) : "");
 /* 締め切りが近いやること（11.0.1〜）。計画の札の下（PlanDueSoon）と、計画のタブの数で同じものを使う。
-   締め切りにした（byDue）・済んでいない・終了日まで days 日以内（過ぎたものも）。days 0 ＝ 出さない。keep ＝ 済んでもしばらく残す id */
+   締め切りにした（byDue）か期間（開始日〜終了日）のもの・済んでいない・終了日まで days 日以内（過ぎたものも）。days 0 ＝ 出さない。keep ＝ 済んでもしばらく残す id */
 function planDueSoon(p, today, days, keep) {
     if (!days || !p || p.doneAt || p.kind === "list")
         return [];
-    return planTodo(p).filter((t) => t.byDue && t.date && (!t.done || (keep && keep.has(t.id))))
-        .map((t) => ({ t, left: daysBetween(today, planItemDay(t)) }))
+    /* 終わりの日＝締め切りにしたもの（byDue）はその日。開始日・終了日のある期間のものは終了日（11.1.0〜）。開始日だけのものは出さない */
+    const endOf = (t) => (planItemDue(t) ? (t.endDate || t.date) : "");
+    return planTodo(p).filter((t) => endOf(t) && (!t.done || (keep && keep.has(t.id))))
+        .map((t) => ({ t, left: daysBetween(today, endOf(t)) }))
         .filter((x) => x.left <= days)
         .sort((a, b) => a.left - b.left);
 }
@@ -33884,7 +33892,7 @@ function PlanEvents({ plan, color, patch }) {
    ============================================================ */
 function planItemRec(t) {
     const sub = planSub(t);
-    const base = { id: "pi:" + t.id, __pi: t.id, type: "checklist", scope: t.date ? "day" : "stock", date: t.date || "", time: t.date ? (t.time || null) : null, endDate: t.date ? (t.endDate || "") : "", endTime: t.date ? (t.endTime || "") : "", byDue: !!(t.byDue && t.date), body: t.note || "", repeat: null };
+    const base = { id: "pi:" + t.id, __pi: t.id, type: "checklist", scope: t.date ? "day" : "stock", date: t.date || "", time: t.date ? (t.time || null) : null, endDate: t.date ? (t.endDate || "") : "", endTime: t.date ? (t.endTime || "") : "", byDue: planItemDue(t), body: t.note || "", repeat: null };
     if (!sub.length)
         return { ...base, title: "", items: [{ id: t.id, text: t.text || "（名前なし）", done: !!t.done }] };
     return { ...base, title: t.text || "（名前なし）", items: sub.map((s) => ({ id: s.id, text: s.text, done: !!s.done, min: Number(s.min) || 0 })) }; /* 10.94.0〜 手順の期限（due）は出さない。かかる時間を出す */
@@ -33957,13 +33965,12 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
                             ce("span", { className: "flex items-center gap-2" },
                                 ce(DateInput, { pill: true, allowEmpty: true, placeholder: "日付なし", value: rec.date, onChange: (e) => { const v = e.target.value; set(v ? { date: v, ...(rec.endDate && rec.endDate < v ? { endDate: v } : {}) } : { date: "", time: null, endDate: "", endTime: "", byDue: false }); } }),
                                 ce("span", { className: dim(!noDate && allDay) }, ce(TimeInput, { pill: true, value: rec.time, placeholder: "時刻", onChange: (v) => setStart(v) })))),
-                        ce(SheetRow, { label: "終了", last: true },
+                        ce(SheetRow, { label: "終了", last: true, help: "終了日を開始日より後にすると「この日までにやる」になります。計画の札の下に、締め切りが近づくと出ます。" },
                             ce("span", { className: "flex items-center gap-2" },
                                 ce(DateInput, { pill: true, allowEmpty: true, value: rec.endDate || rec.date, placeholder: "日付なし", onChange: (e) => { const v = e.target.value; set(rec.date ? { endDate: v } : { endDate: v, date: v }); } }),
                                 ce("span", { className: dim(!noDate && allDay) }, ce(TimeInput, { pill: true, value: rec.endTime, placeholder: "時刻", onChange: (v) => set({ endTime: v, ...(rec.date ? {} : { date: todayStr() }) }) }))))),
-                    ce(RowCard, { className: "mb-3" },
-                        ce(SheetRow, { label: "終了日を締め切りにする", last: true, help: "「この日までにやる」になります。Today には締め切りの日に出ます。" },
-                            ce(Switch, { on: !!rec.byDue, label: "終了日を締め切りにする", onChange: (v) => set(v ? { byDue: true, date: rec.date || todayStr(), endDate: rec.endDate || rec.date || todayStr() } : { byDue: false }) })))),
+                    /* 「終了日を締め切りにする」の切り替えはやめた（11.1.0〜）。終了日が開始日より後なら締め切り（planItemDue） */
+                    null),
                 ce("div", { className: "mb-3" }, ce(ChecklistEditor, { items: rec.sub, onChange: (v) => set({ sub: v }), ph: "手順", addPh: "手順を追加" }) /* 10.94.0〜 手順ごとの期限はやめ、記録のリストと同じ「かかる時間」（min）。持ち主の指示 */),
                 ce(TextArea, { value: rec.note || "", onChange: (e) => set({ note: e.target.value }), minRows: 2, placeholder: "メモ", className: "mb-3 ft-gap-tasknote" })),
             ce("div", { className: "shrink-0 bg-white border-t border-neutral-200 px-4 py-3 flex gap-2.5", style: SAFE_BOTTOM(12) },
@@ -34061,7 +34068,7 @@ function PlanRail({ plan, color, onOpen }) {
             lines.push(ce("span", { key: "p" + s.id, className: "ft-rail-step" + (s.done ? " done" : ""), style: { top: Y(s.date) - 3, left: lx + 4, boxShadow: `0 0 0 1.5px ${col}` } })); });
         const left = lx + 18;
         const avail = Math.max(60, W - left - 8);
-        const when = t.byDue ? `${fmtDateShort(x.e)}まで` : x.e > x.s ? `〜${fmtDateShort(x.e)}` : "";
+        const when = planItemDue(t) ? `${fmtDateShort(x.e)}まで` : x.e > x.s ? `〜${fmtDateShort(x.e)}` : "";
         const estW = (nameOf(t).length * 13.5) + (when ? when.length * 7 + 6 : 0) + 10;
         const h = Math.ceil(estW / avail) * 19 + 3;
         let top = y1 - 11;
@@ -34226,7 +34233,7 @@ function planDayTasks(plans, date) {
     /* 手順のあるやること（11.0.1〜）：名前には印を付けず、下に手順を並べて1つずつ印を付ける。
        済みは手順で決まる（planItemClean・planItemRec と同じ）ので、名前に印を付けられると、見えない手順と食い違う */
     /* 締め切りにしたもの（byDue）は Today に出さない（11.0.1〜）。その日に気づいても遅いし、今日やると決めたものが下へ押される。週・月のこよみには出す */
-    planDayItems(plans, date).filter((x) => !x.t.byDue).forEach((x) => {
+    planDayItems(plans, date).filter((x) => !planItemDue(x.t)).forEach((x) => {
         const sub = planSub(x.t);
         slot(x.p).items.push(sub.length
             ? { id: x.t.id, text: x.label, done: sub.every((s) => s.done), steps: sub.map((s) => ({ id: s.id, text: s.text || "（名前なし）", done: !!s.done })) }
