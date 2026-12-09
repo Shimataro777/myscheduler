@@ -2221,3 +2221,13 @@ body{overflow-x:clip}
 .ft-pday-sth .n{flex:none;font-weight:500;color:var(--tx-3, #8A8A8A);font-size:calc(var(--fs-caption) * var(--ft-scale))}
 .ft-pday-st.done .ft-pday-sth .t{color:var(--tx-3, #8A8A8A);text-decoration:line-through}
 .ft-pday-st > button{padding-left:22px}
+/* ===== 11.0.1 計画の札の下：締め切りが近いやること（PlanDueSoon） ===== */
+.ft-pdue{margin-top:12px;padding-top:6px;border-top:1px solid #EEF1F4;display:flex;flex-direction:column;gap:2px;cursor:default}
+.ft-pdue-row{display:flex;align-items:center;gap:8px}
+.ft-pdue-row > button{flex:1;min-width:0}
+.ft-pdue-it + .ft-pdue-it,.ft-pdue-row + .ft-pdue-it,.ft-pdue-it + .ft-pdue-row{margin-top:4px}
+.ft-pdue-h{display:flex;align-items:center;gap:8px;min-height:36px;padding-left:6px}
+.ft-pdue-h .t{flex:1;min-width:0;font-size:calc(var(--fs-body) * var(--ft-scale));font-weight:700;color:var(--tx-1);overflow-wrap:anywhere}
+.ft-pdue-d{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:calc(var(--fs-caption) * var(--ft-scale));font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.ft-pdue-st{padding-left:14px}
+.ft-pdue-more{padding:0 0 4px 22px;font-size:calc(var(--fs-caption) * var(--ft-scale));color:var(--tx-3)}

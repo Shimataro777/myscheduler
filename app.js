@@ -18187,7 +18187,11 @@ const DEFAULT_PREFS = {
     /* 週の「時間」の表示に出す時間帯（3.0.0〜）。0〜23 時はじまり、1〜24 時おわり */
     weekFrom: 6,
     weekTo: 24,
+    /* 計画の札の下に、締め切りが近いやることを出す日数（11.0.1〜）。締め切りまでこの日数以内（過ぎたものも）。0 ＝ 出さない */
+    planDueDays: 3,
 };
+const PLAN_DUE_DAYS = [0, 1, 2, 3, 5, 7, 14];
+const planDueDaysOf = (prefs) => { const n = Number(prefs && prefs.planDueDays); return n >= 0 && n <= 60 ? Math.floor(n) : DEFAULT_PREFS.planDueDays; };
 function weekHours(prefs) {
     let f = Number(prefs && prefs.weekFrom), t = Number(prefs && prefs.weekTo);
     if (!(f >= 0 && f <= 23))
@@ -27660,7 +27664,39 @@ function MoreButton({ onClick, label = "操作", className = "", edit, hidden })
 }
 /* 計画の札（7.1.0〜）。**フォルダ・コレクションの札（四角い絵）とは別の形**：横長の1枚。
    左＝絵、まん中＝名前と一言メモ、右＝あと何日（大きな数）、下＝進み具合の線と「ステップ 1/5」。ステップの中身は出さない */
-function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ, selecting, selected, moreEdit }) {
+/* 計画の札の下の「締め切りが近い」やること（11.0.1〜。持ち主が選んだ案5）。
+   見出しの字は出さない。旗＋あと何日の札で示す（持ち主の指示：長い言い方はやめる）。
+   手順のあるやること＝名前の下に手順を並べ、手順に印。手順のないやること＝名前に印。
+   印を付けたものは、この画面を出しているあいだは消さずに残す（押したとたん消えると、何を押したか分からない）。
+   **札（GoalRow）の中にあるので、押しても札がひらかないよう click・pointerdown を止めること** */
+const PLAN_DUE_STEPS = 3;
+function PlanDueSoon({ plan, color, onToggle }) {
+    const ce = react_1.default.createElement;
+    const prefs = react_1.default.useContext(PrefsContext) || DEFAULT_PREFS;
+    const [keep, setKeep] = (0, react_1.useState)(() => new Set());
+    const list = planDueSoon(plan, todayStr(), planDueDaysOf(prefs), keep);
+    if (!list.length || !onToggle)
+        return null;
+    const c = color;
+    const tap = (id) => { setKeep((k) => new Set(k).add(id)); onToggle(id); };
+    const stop = (e) => e.stopPropagation();
+    return ce("div", { className: "ft-pdue", onClick: stop, onPointerDown: stop, onKeyDown: stop },
+        list.map(({ t, left }) => {
+            const sub = planSub(t);
+            const st = t.done ? { background: "#F1F4F6", color: "#6B7883" } : left < 0 ? { background: "var(--ac-late-bg)", color: "var(--ac-late-fg)" } : left === 0 ? { background: c.mid, color: "#fff" } : { background: c.soft, color: c.deep };
+            const chip = ce("span", { className: "ft-pdue-d tabular-nums", style: st }, ce(lucide_react_1.Flag, { size: 12, strokeWidth: 2.6 }), t.done ? "済み" : left < 0 ? `${-left}日過ぎ` : left === 0 ? "今日まで" : `あと${left}日`);
+            if (!sub.length)
+                return ce("div", { key: t.id, className: "ft-pdue-row" }, ce(CheckRow, { item: { id: t.id, text: t.text || "（名前なし）", done: !!t.done }, onToggle: () => tap(t.id) }), chip);
+            const vis = sub.filter((x) => !x.done || keep.has(x.id) || keep.has(t.id));
+            const shown = vis.slice(0, PLAN_DUE_STEPS);
+            const more = vis.length - shown.length;
+            return ce("div", { key: t.id, className: "ft-pdue-it" },
+                ce("div", { className: "ft-pdue-h" }, ce("span", { className: "t" }, t.text || "（名前なし）"), chip),
+                ce("div", { className: "ft-pdue-st" }, shown.map((x) => ce(CheckRow, { key: x.id, item: { id: x.id, text: x.text || "（名前なし）", done: !!x.done }, onToggle: () => tap(x.id) }))),
+                more > 0 ? ce("div", { className: "ft-pdue-more" }, `ほか${more}つ`) : null);
+        }));
+}
+function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ, selecting, selected, moreEdit, onToggleItem }) {
     const p = plan;
     const hits = (0, react_1.useMemo)(() => planHits(p, hitQ), [p, hitQ]);
     const hitWords = hits ? [String(hitQ).trim().toLowerCase()] : null;
@@ -27689,6 +27725,7 @@ function GoalRow({ plan, onOpen, onPin, onMore, pressProps, hitQ, selecting, sel
             todo.length ? ce("span", { className: "ft-grow-bar" }, ce("i", { style: { width: (nDone / todo.length) * 100 + "%", background: c.mid } })) : ce("span", { className: "flex-1" }),
             todo.length ? ce("span", { className: "ft-grow-n tabular-nums" }, `リスト ${nDone}/${todo.length}`) : null,
             onMore ? ce(MoreButton, { onClick: onMore, edit: moreEdit, hidden: selecting, label: moreEdit ? `「${p.name || "（名前なし）"}」の名前とアイコン` : `「${p.name || "（名前なし）"}」の操作`, className: "ft-grow-more" }) : null) : null,
+        selecting ? null : ce(PlanDueSoon, { plan: p, color: c, onToggle: onToggleItem }),
         hits && ce(PlanHitBox, { plan: p, hits: hits, words: hitWords }));
 }
 function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onChangePlan, onDeletePlan, onAdd, onSelecting, resetSig = 0 }) {
@@ -27740,7 +27777,7 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
             setTab(to);
         },
     };
-    const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => (psel.on ? psel.toggle(p) : onOpenPlan(p)), onPin: onPinPlan, onMore: () => setEdit({ plan: p }), moreEdit: true, pressProps: psel.on ? undefined : press({ plan: p }), hitQ: q.trim() ? q : "", selecting: psel.on, selected: psel.ids.has(p.id) });
+    const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => (psel.on ? psel.toggle(p) : onOpenPlan(p)), onPin: onPinPlan, onMore: () => setEdit({ plan: p }), moreEdit: true, pressProps: psel.on ? undefined : press({ plan: p }), hitQ: q.trim() ? q : "", selecting: psel.on, selected: psel.ids.has(p.id), onToggleItem: (id) => onChangePlan(p.id, (pl) => planToggle(pl, id)) });
     const list = tab === "done" ? done : live;
     return (ce("div", { className: "pad-fab", ...swipeProps },
         ce(TopChrome, null,
@@ -28852,11 +28889,14 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
                     react_1.default.createElement(SheetRow, { label: "\u753B\u9762\u306E\u52D5\u304D" },
                         react_1.default.createElement(Switch, { on: draft.motion !== false, onChange: (v) => set({ motion: v }), label: "\u753B\u9762\u306E\u52D5\u304D" })),
                     /* 週の「時間」の表示に出す時間帯（3.0.0〜）。終わりは始まりより後だけ選べる */
-                    react_1.default.createElement(SheetRow, { label: "週の時間帯", last: true },
+                    react_1.default.createElement(SheetRow, { label: "週の時間帯" },
                         react_1.default.createElement("span", { className: "flex items-center gap-1.5 shrink-0" },
                             react_1.default.createElement(DrumSelect, { className: "ft-hsel", value: String(weekHours(draft).from), onChange: (v) => { const f = Number(v); set({ weekFrom: f, weekTo: Math.max(weekHours(draft).to, f + 1) }); }, options: Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: h + ":00" })), title: "開始", noEmpty: true }),
                             react_1.default.createElement("span", { className: "fs-body-sm text-neutral-400" }, "〜"),
-                            react_1.default.createElement(DrumSelect, { className: "ft-hsel", value: String(weekHours(draft).to), onChange: (v) => set({ weekTo: Number(v) }), options: Array.from({ length: 24 - weekHours(draft).from }, (_, i) => { const h = weekHours(draft).from + 1 + i; return { value: String(h), label: h + ":00" }; }), title: "終了", noEmpty: true })))),
+                            react_1.default.createElement(DrumSelect, { className: "ft-hsel", value: String(weekHours(draft).to), onChange: (v) => set({ weekTo: Number(v) }), options: Array.from({ length: 24 - weekHours(draft).from }, (_, i) => { const h = weekHours(draft).from + 1 + i; return { value: String(h), label: h + ":00" }; }), title: "終了", noEmpty: true }))),
+                    /* 計画の札の下に、締め切りが近いやることを出す日数（11.0.1〜）。計画のタブの数も同じ日数で数える */
+                    react_1.default.createElement(SheetRow, { label: "計画の締め切り", last: true },
+                        react_1.default.createElement(DrumSelect, { className: "shrink-0", value: String(planDueDaysOf(draft)), onChange: (v) => set({ planDueDays: Number(v) }), options: PLAN_DUE_DAYS.map((n) => ({ value: String(n), label: n === 0 ? "出さない" : `${n}日前から` })), title: "締め切りが近いやることを出す", noEmpty: true }))),
                 /* **フォルダと計画は、2.13.0からデフォルトの並び順を別々に持つ。**
                    以前は sortOrder ひとつを共用していた（DEFAULT_PREFS の該当コメントを参照） */
                 react_1.default.createElement("p", { className: "head-bar fs-label font-bold text-neutral-500 mb-2" }, "\u4E26\u3073\u9806"),
@@ -32449,6 +32489,16 @@ function planCardLine(p, S) {
 const planOnCal = (p) => !p.doneAt && p.kind !== "list";
 /* 計画のリストの1つが、Today などに出る日（10.75.0〜）。締め切りにしたものは終了日、ほかは開始日 */
 const planItemDay = (t) => (t && t.date ? (t.byDue ? (t.endDate || t.date) : t.date) : "");
+/* 締め切りが近いやること（11.0.1〜）。計画の札の下（PlanDueSoon）と、計画のタブの数で同じものを使う。
+   締め切りにした（byDue）・済んでいない・終了日まで days 日以内（過ぎたものも）。days 0 ＝ 出さない。keep ＝ 済んでもしばらく残す id */
+function planDueSoon(p, today, days, keep) {
+    if (!days || !p || p.doneAt || p.kind === "list")
+        return [];
+    return planTodo(p).filter((t) => t.byDue && t.date && (!t.done || (keep && keep.has(t.id))))
+        .map((t) => ({ t, left: daysBetween(today, planItemDay(t)) }))
+        .filter((x) => x.left <= days)
+        .sort((a, b) => a.left - b.left);
+}
 function planDayItems(plans, date) {
     const out = [];
     (plans || []).filter(planOnCal).forEach((p) => planTodo(p).forEach((t) => {
@@ -34175,7 +34225,8 @@ function planDayTasks(plans, date) {
         slot(p).items.push({ id: e.id, text: e.title || "（名前なし）", ev: true }); }));
     /* 手順のあるやること（11.0.1〜）：名前には印を付けず、下に手順を並べて1つずつ印を付ける。
        済みは手順で決まる（planItemClean・planItemRec と同じ）ので、名前に印を付けられると、見えない手順と食い違う */
-    planDayItems(plans, date).forEach((x) => {
+    /* 締め切りにしたもの（byDue）は Today に出さない（11.0.1〜）。その日に気づいても遅いし、今日やると決めたものが下へ押される。週・月のこよみには出す */
+    planDayItems(plans, date).filter((x) => !x.t.byDue).forEach((x) => {
         const sub = planSub(x.t);
         slot(x.p).items.push(sub.length
             ? { id: x.t.id, text: x.label, done: sub.every((s) => s.done), steps: sub.map((s) => ({ id: s.id, text: s.text || "（名前なし）", done: !!s.done })) }
@@ -35346,7 +35397,18 @@ function AppMain() {
         });
     }, [settingsOpen, tagScreenOpen, backupOpen, helpOpen]); // eslint-disable-line
     const theme = THEMES.find((t) => t.key === prefs.theme) || THEMES[0];
-    /* 計画のタブに数は付けない（11.0.1〜）。今日やるものは Today で見る */
+    /* 計画のタブの数（11.0.1〜）＝ 札の下に締め切りが近いやることが出ている計画の数（planDueSoon）。
+       日付が変わったら数え直す（dayNow）。前の数（〜11.0.0）は日をまたいでも数え直さなかった */
+    const [dayNow, setDayNow] = (0, react_1.useState)(todayStr);
+    (0, react_1.useEffect)(() => {
+        const chk = () => { const d = todayStr(); setDayNow((o) => (o === d ? o : d)); };
+        const t = setInterval(chk, 60000);
+        const onVis = () => { if (document.visibilityState === "visible")
+            chk(); };
+        document.addEventListener("visibilitychange", onVis);
+        return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+    }, []);
+    const planBadge = (0, react_1.useMemo)(() => (plans || []).filter((p) => planKindOf(p) === "goal" && planDueSoon(p, dayNow, planDueDaysOf(prefs)).length > 0).length, [plans, dayNow, prefs.planDueDays]); // eslint-disable-line
     (0, react_1.useEffect)(() => { tell(""); }, [editing, dayOpen, planOpen, folderOpen, settingsOpen, backupOpen, tagScreenOpen, helpOpen, tab]); // eslint-disable-line
     /* フォルダの受け渡し（4.0.0〜）。of(記録 id) ＝ その記録が入っているフォルダ。add(名前) ＝ その場で作る（同じ名前があれば、それを返す） */
     const folderCtx = (0, react_1.useMemo)(() => {
@@ -35434,7 +35496,7 @@ function AppMain() {
                                         tab === "plan" && (react_1.default.createElement(PlanScreen, { plans: plans, records: records, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, sort: prefs.sortOrder, onSort: (v) => savePrefs((p) => ({ ...p, sortOrder: v })), onAdd: onFab, onSelecting: setSelecting, resetSig: tabReset.plan || 0 })),
                                         tab === "folder" && (react_1.default.createElement(FolderScreen, { folders: folders, records: records, plans: plans, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, kind: folderKind, onKind: setFolderKind, onAdd: onFab, sort: prefs.folderSortOrder, onSort: (v) => savePrefs((p) => ({ ...p, folderSortOrder: v })), onPin: togglePinFolder, onOpen: (f) => setFolderOpen(f.id), onChange: changeFolder, onDelete: deleteFolder, onSelecting: setSelecting, resetSig: tabReset.folder || 0 }))))),
                                 loaded && !selecting && tab !== "find" && (react_1.default.createElement("button", { type: "button", onClick: onFab, "aria-label": tab === "plan" ? "計画を追加" : tab === "folder" ? (folderKind === "coll" ? "コレクションを追加" : "フォルダを追加") : tab === "note" ? "新しいページ" : "記録する", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center ft-tap ft-fab z-40 card-soft" + (tab === "today" ? " ft-fab-today" : ""), style: { bottom: "calc(var(--ft-nav-h) + 40px)" } }, react_1.default.createElement(lucide_react_1.Plus, { size: 26 }))),
-                                loaded && react_1.default.createElement(BottomNav, { active: tab, onChange: (k) => {
+                                loaded && react_1.default.createElement(BottomNav, { active: tab, badges: { plan: planBadge }, onChange: (k) => {
                                         if (k === "today")
                                             setTodayReset((n) => n + 1);
                                         /* いま開いているタブをもう一度押した → その画面の上へ／デフォルトへ（useTabReturn） */
@@ -35575,6 +35637,7 @@ exports.Link = mk({ "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentCo
 exports.Image = mk({ "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "strokeWidth": "2", "strokeLinecap": "round", "strokeLinejoin": "round" }, [{ "tag": "rect", "attr": { "width": "18", "height": "18", "x": "3", "y": "3", "rx": "2", "ry": "2" }, "child": [] }, { "tag": "circle", "attr": { "cx": "9", "cy": "9", "r": "2" }, "child": [] }, { "tag": "path", "attr": { "d": "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" }, "child": [] }]);
 exports.ListChecks = mk({ "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "strokeWidth": "2", "strokeLinecap": "round", "strokeLinejoin": "round" }, [{ "tag": "path", "attr": { "d": "m3 17 2 2 4-4" }, "child": [] }, { "tag": "path", "attr": { "d": "m3 7 2 2 4-4" }, "child": [] }, { "tag": "path", "attr": { "d": "M13 6h8" }, "child": [] }, { "tag": "path", "attr": { "d": "M13 12h8" }, "child": [] }, { "tag": "path", "attr": { "d": "M13 18h8" }, "child": [] }]);
 exports.CalendarDays = mk({ "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "strokeWidth": "2", "strokeLinecap": "round", "strokeLinejoin": "round" }, [{ "tag": "path", "attr": { "d": "M8 2v4" }, "child": [] }, { "tag": "path", "attr": { "d": "M16 2v4" }, "child": [] }, { "tag": "rect", "attr": { "width": "18", "height": "18", "x": "3", "y": "4", "rx": "2" }, "child": [] }, { "tag": "path", "attr": { "d": "M3 10h18" }, "child": [] }, { "tag": "path", "attr": { "d": "M8 14h.01" }, "child": [] }, { "tag": "path", "attr": { "d": "M12 14h.01" }, "child": [] }, { "tag": "path", "attr": { "d": "M16 14h.01" }, "child": [] }, { "tag": "path", "attr": { "d": "M8 18h.01" }, "child": [] }, { "tag": "path", "attr": { "d": "M12 18h.01" }, "child": [] }, { "tag": "path", "attr": { "d": "M16 18h.01" }, "child": [] }]);
+exports.Flag = mk({ "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "strokeWidth": "2", "strokeLinecap": "round", "strokeLinejoin": "round" }, [{ "tag": "path", "attr": { "d": "M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" }, "child": [] }, { "tag": "line", "attr": { "x1": "4", "x2": "4", "y1": "22", "y2": "15" }, "child": [] }]);
 exports.StickyNote = mk({ "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "strokeWidth": "2", "strokeLinecap": "round", "strokeLinejoin": "round" }, [{ "tag": "path", "attr": { "d": "M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z" }, "child": [] }, { "tag": "path", "attr": { "d": "M15 3v4a2 2 0 0 0 2 2h4" }, "child": [] }]);
 exports.Repeat = mk({ "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "strokeWidth": "2", "strokeLinecap": "round", "strokeLinejoin": "round" }, [{ "tag": "path", "attr": { "d": "m17 2 4 4-4 4" }, "child": [] }, { "tag": "path", "attr": { "d": "M3 11v-1a4 4 0 0 1 4-4h14" }, "child": [] }, { "tag": "path", "attr": { "d": "m7 22-4-4 4-4" }, "child": [] }, { "tag": "path", "attr": { "d": "M21 13v1a4 4 0 0 1-4 4H3" }, "child": [] }]);
 exports.MapPin = mk({ "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "strokeWidth": "2", "strokeLinecap": "round", "strokeLinejoin": "round" }, [{ "tag": "path", "attr": { "d": "M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" }, "child": [] }, { "tag": "circle", "attr": { "cx": "12", "cy": "10", "r": "3" }, "child": [] }]);
