@@ -27670,7 +27670,7 @@ function MoreButton({ onClick, label = "操作", className = "", edit, hidden })
    左＝絵、まん中＝名前と一言メモ、右＝あと何日（大きな数）、下＝進み具合の線と「ステップ 1/5」。ステップの中身は出さない */
 /* 計画の札の下の「締め切りが近い」やること（11.0.1〜。持ち主が選んだ案5）。
    見出しの字は出さない。旗＋あと何日の札で示す（持ち主の指示：長い言い方はやめる）。
-   手順のあるやること＝名前の下に手順を並べ、手順に印。手順のないやること＝名前に印。
+   手順のあるやること＝名前の下に手順を並べ、手順に印。名前には、手順のあるなしにかかわらず印を付けない（見え方をそろえる）。
    印を付けたものは、この画面を出しているあいだは消さずに残す（押したとたん消えると、何を押したか分からない）。
    **札（GoalRow）の中にあるので、押しても札がひらかないよう click・pointerdown を止めること** */
 const PLAN_DUE_STEPS = 3;
@@ -27689,8 +27689,9 @@ function PlanDueSoon({ plan, color, onToggle }) {
             const sub = planSub(t);
             const st = t.done ? { background: "#F1F4F6", color: "#6B7883" } : left < 0 ? { background: "var(--ac-late-bg)", color: "var(--ac-late-fg)" } : left === 0 ? { background: c.mid, color: "#fff" } : { background: c.soft, color: c.deep };
             const chip = ce("span", { className: "ft-pdue-d tabular-nums", style: st }, ce(lucide_react_1.Flag, { size: 12, strokeWidth: 2.6 }), t.done ? "済み" : left < 0 ? `${-left}日過ぎ` : left === 0 ? "今日まで" : `あと${left}日`);
+            /* 手順のないやることも、名前に印は付けない（持ち主の指示。手順のあるものと見え方をそろえる）。済ませるのは計画の画面で */
             if (!sub.length)
-                return ce("div", { key: t.id, className: "ft-pdue-row" }, ce(CheckRow, { item: { id: t.id, text: t.text || "（名前なし）", done: !!t.done }, onToggle: () => tap(t.id) }), chip);
+                return ce("div", { key: t.id, className: "ft-pdue-it" }, ce("div", { className: "ft-pdue-h" }, ce("span", { className: "t" }, t.text || "（名前なし）"), chip));
             const vis = sub.filter((x) => !x.done || keep.has(x.id) || keep.has(t.id));
             const shown = vis.slice(0, PLAN_DUE_STEPS);
             const more = vis.length - shown.length;
