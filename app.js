@@ -22570,9 +22570,35 @@ function WheelColumn({ items, value, onChange, minWidth = 72 }) {
                 it.label));
         }))));
 }
+/* 11.2.2〜 えらぶ紙（日付・時刻・ドラム・何日でも）は、画面のいちばん外（.ft-root。toRoot）へ出す。
+   **その場（マスや札の中）に作らないこと。** iPhone 縦のコレクションの表（横にすべる .ft-ptbl）の日付のマスから開くと、
+   紙が表の枠に閉じこめられ、カレンダーの上半分だけが表の高さで切れて出た（見出し・決定が見えず、日付をえらべなかった）。
+   キーボードで持ち上げた画面（transform）の中から開いたときも同じことが起きる。
+   重なりの高さは、開いた場所の外側にある窓（紙・全画面）より必ず上にする（外へ出すと、親の窓の z-index の中に入らなくなるため）。
+   children は (z) => 紙。目じるしの空の span をその場に置き、その祖先の z-index を測る */
+function RootLayer({ zIndex = 2147483000, children }) {
+    const anchor = (0, react_1.useRef)(null);
+    const [z, setZ] = (0, react_1.useState)(zIndex);
+    (0, react_1.useLayoutEffect)(() => {
+        let m = zIndex;
+        for (let n = anchor.current && anchor.current.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+            const v = parseInt(window.getComputedStyle(n).zIndex, 10);
+            if (Number.isFinite(v) && v >= m)
+                m = Math.min(v + 10, 2147483640);
+        }
+        if (m !== z)
+            setZ(m);
+    }, [zIndex]); // eslint-disable-line
+    return react_1.default.createElement(react_1.default.Fragment, null,
+        react_1.default.createElement("span", { ref: anchor, hidden: true, "aria-hidden": "true" }),
+        toRoot(children(z)));
+}
 /* zIndex＝重なり順。ほかの小窓の上にさらに重ねるときは大きい数を渡すこと */
 /* plain ＝ ドラムではなく、ふつうの中身を入れるとき（帯を出さない） */
-function WheelSheet({ title, onClose, onConfirm, onClear, children, zIndex = 2147483000, plain }) {
+function WheelSheet(props) {
+    return react_1.default.createElement(RootLayer, { zIndex: props.zIndex }, (z) => react_1.default.createElement(WheelSheetBox, { ...props, zIndex: z }));
+}
+function WheelSheetBox({ title, onClose, onConfirm, onClear, children, zIndex = 2147483000, plain }) {
     /* 閉じるときは下へ滑らせる（2.17.2〜）。決定・選択解除も同じ道を通す */
     const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_SHEET_MS);
     const close = () => requestClose(onClose);
@@ -22858,7 +22884,8 @@ function DateInput({ className, value, onChange, placeholder = "日付を選択"
                 + (/ft-h-pill/.test(className || "") ? "" : "h-[52px] ") + (className || "w-[170px]") },
             react_1.default.createElement("span", { className: "fs-subhead truncate " + (p ? "text-neutral-900" : "text-neutral-400") }, p ? `${p.y}/${p.mo}/${p.d}` : placeholder),
             react_1.default.createElement(lucide_react_1.ChevronDown, { size: 18, className: "text-neutral-500 shrink-0 ml-1" }))),
-        open && (react_1.default.createElement("div", { className: "ft-sheet-wrap flex items-end justify-center " + (closing ? "anim-fade-out" : "anim-fade"), style: { zIndex }, onClick: close },
+        /* 11.2.2\u301C \u7D19\u306F\u753B\u9762\u306E\u3044\u3061\u3070\u3093\u5916\u3078\uFF08RootLayer \u306E\u8AAC\u660E\u3002\u8868\u306E\u30DE\u30B9\u304B\u3089\u958B\u3044\u3066\u3082\u3001\u8868\u306E\u67A0\u306B\u5207\u3089\u308C\u306A\u3044\uFF09 */
+        open && react_1.default.createElement(RootLayer, { zIndex }, (zTop) => (react_1.default.createElement("div", { className: "ft-sheet-wrap flex items-end justify-center " + (closing ? "anim-fade-out" : "anim-fade"), style: { zIndex: zTop }, onClick: close },
             react_1.default.createElement(BackgroundLock, null),
             react_1.default.createElement("div", { className: "absolute inset-0 bg-black/45" }),
             react_1.default.createElement("div", { className: "relative w-full max-w-md bg-white rounded-t-2xl border-t border-neutral-100 shadow-lg flex flex-col ft-sheet-box "
@@ -22886,10 +22913,14 @@ function DateInput({ className, value, onChange, placeholder = "日付を選択"
                     react_1.default.createElement("button", { type: "button", onClick: close, className: BTN_SECONDARY + " flex-1 " + BTN_H + " fs-body" }, "\u30AD\u30E3\u30F3\u30BB\u30EB"),
                     allowEmpty && (react_1.default.createElement("button", { type: "button", onClick: () => requestClose(() => { onChange && onChange({ target: { value: "" } }); setOpen(false); }), className: BTN_SECONDARY + " flex-1 " + BTN_H + " fs-body" }, "\u9078\u629E\u89E3\u9664")),
                     react_1.default.createElement("button", { type: "button", onClick: confirm, disabled: !picked, className: BTN_PRIMARY + " flex-1 " + BTN_H + " fs-body" }, "\u6C7A\u5B9A")),
-                jumpOpen && (react_1.default.createElement(MonthJumpSheet, { year: cursor.y, month: cursor.mo, years: jumpYears(cursor.y), zIndex: zIndex + 100, onClose: () => setJumpOpen(false), onConfirm: (y, mo) => { setCursor({ y, mo }); setJumpOpen(false); } })))))));
+                jumpOpen && (react_1.default.createElement(MonthJumpSheet, { year: cursor.y, month: cursor.mo, years: jumpYears(cursor.y), zIndex: zTop + 100, onClose: () => setJumpOpen(false), onConfirm: (y, mo) => { setCursor({ y, mo }); setJumpOpen(false); } }))))))));
 }
 /* 複数の日付をカレンダーから選ぶ（計画の一括登録で使う） */
-function MultiDateSheet({ initial, onCancel, onConfirm }) {
+/* 11.2.2〜 画面のいちばん外へ出す（RootLayer の説明） */
+function MultiDateSheet(props) {
+    return react_1.default.createElement(RootLayer, null, (z) => react_1.default.createElement(MultiDateSheetBox, { ...props, zTop: z }));
+}
+function MultiDateSheetBox({ initial, onCancel, onConfirm, zTop = 2147483000 }) {
     const today = new Date();
     const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_SHEET_MS);
     const close = () => requestClose(onCancel);
@@ -22923,7 +22954,7 @@ function MultiDateSheet({ initial, onCancel, onConfirm }) {
         const allOn = add.every((x) => picked.includes(x));
         setPicked((p) => allOn ? p.filter((x) => !add.includes(x)) : [...new Set([...p, ...add])]);
     };
-    return (react_1.default.createElement("div", { className: "ft-sheet-wrap flex items-end justify-center " + (closing ? "anim-fade-out" : "anim-fade"), style: { zIndex: 2147483000 }, onClick: close },
+    return (react_1.default.createElement("div", { className: "ft-sheet-wrap flex items-end justify-center " + (closing ? "anim-fade-out" : "anim-fade"), style: { zIndex: zTop }, onClick: close },
         react_1.default.createElement(BackgroundLock, null),
         react_1.default.createElement("div", { className: "absolute inset-0 bg-black/45" }),
         react_1.default.createElement("div", { className: "relative w-full max-w-md bg-white rounded-t-2xl border-t border-neutral-100 shadow-lg flex flex-col ft-sheet-box "
@@ -22951,7 +22982,7 @@ function MultiDateSheet({ initial, onCancel, onConfirm }) {
                     "\u6C7A\u5B9A\uFF08",
                     picked.length,
                     "\u65E5\uFF09")),
-            jumpOpen && (react_1.default.createElement(MonthJumpSheet, { year: cursor.y, month: cursor.mo, years: jumpYears(cursor.y), zIndex: 2147483100, onClose: () => setJumpOpen(false), onConfirm: (y, mo) => { setCursor({ y, mo }); setJumpOpen(false); } })))));
+            jumpOpen && (react_1.default.createElement(MonthJumpSheet, { year: cursor.y, month: cursor.mo, years: jumpYears(cursor.y), zIndex: zTop + 100, onClose: () => setJumpOpen(false), onConfirm: (y, mo) => { setCursor({ y, mo }); setJumpOpen(false); } })))));
 }
 /* ============================================================
    タグ
@@ -23261,12 +23292,16 @@ function SheetDialog({ title, children, onCancel, onConfirm, confirmLabel = "保
                 midBtn || null,
                 !hideConfirm && (react_1.default.createElement("button", { type: "button", onClick: confirm, disabled: disabled, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, confirmLabel))))));
 }
-function ConfirmDialog({ title, body, confirmLabel = "削除する", danger = true, onConfirm, onCancel }) {
+/* 11.2.2〜 確かめの小窓も画面のいちばん外へ（RootLayer の説明。キーボードで持ち上げた紙の中から開いても、紙に閉じこめられない） */
+function ConfirmDialog(props) {
+    return react_1.default.createElement(RootLayer, { zIndex: 2147483300 }, (z) => react_1.default.createElement(ConfirmDialogBox, { ...props, zTop: z }));
+}
+function ConfirmDialogBox({ title, body, confirmLabel = "削除する", danger = true, onConfirm, onCancel, zTop = 2147483300 }) {
     /* まん中の小窓は、その場で薄れて消える（2.17.2〜）。下へは滑らせない（出てきた向きと対にする） */
     const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_FADE_MS);
     const close = () => requestClose(onCancel);
     useLockBackground();
-    return (react_1.default.createElement("div", { className: "ft-sheet-wrap flex items-center justify-center p-6 " + (closing ? "anim-fade-out" : "anim-fade"), style: { zIndex: 2147483300 }, onClick: close },
+    return (react_1.default.createElement("div", { className: "ft-sheet-wrap flex items-center justify-center p-6 " + (closing ? "anim-fade-out" : "anim-fade"), style: { zIndex: zTop }, onClick: close },
         react_1.default.createElement("div", { className: "absolute inset-0 bg-black/50" }),
         react_1.default.createElement("div", { className: "relative w-full max-w-sm bg-white rounded-2xl shadow-lg p-5 anim-pop", onClick: (e) => e.stopPropagation() },
             react_1.default.createElement("h3", { className: "font-display fs-subhead text-neutral-900 mb-2" }, title),
@@ -33613,7 +33648,8 @@ function CollTable({ plan, color, patch, wide, linked, onEditIcon, onSaveName })
         onTouchStart: (e) => {
             const t = e.touches[0];
             const sc = e.target.closest && e.target.closest(".ft-ptbl, .ft-ctbl-wrap");
-            e.currentTarget.__sw = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[contenteditable],[data-ft-drag],.ft-ctbl-grip")) ? { x: t.clientX, y: t.clientY, at: Date.now(), atL: !sc || sc.scrollLeft <= 1, atR: !sc || sc.scrollLeft >= sc.scrollWidth - sc.clientWidth - 1 } : null;
+            /* 11.2.2〜 外へ出した紙（日付のカレンダーなど。React では中から開いた扱いで、触れた知らせがここへ届く）の中で払っても切り替えない */
+            e.currentTarget.__sw = e.currentTarget.contains(e.target) && !(e.target.closest && e.target.closest(".ft-sheet-wrap, [data-ft-overlay]")) && e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[contenteditable],[data-ft-drag],.ft-ctbl-grip")) ? { x: t.clientX, y: t.clientY, at: Date.now(), atL: !sc || sc.scrollLeft <= 1, atR: !sc || sc.scrollLeft >= sc.scrollWidth - sc.clientWidth - 1 } : null;
         },
         onTouchMove: (e) => { if (e.touches.length > 1)
             e.currentTarget.__sw = null; },
