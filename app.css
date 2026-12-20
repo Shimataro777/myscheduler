@@ -2242,3 +2242,10 @@ body{overflow-x:clip}
 /* 選択肢の札の字は、iPhone の表だけ（iPad の表は、もともと字が少し上にある） */
 .ft-ptbl-g .ft-copt-t{transform:translateY(-.03em)}
 .ft-ptbl-g .ft-ccell-date.on{padding-bottom:.14em}
+
+/* ===== 11.3.3 リンクの札（YouTube のサムネイルなど）の幅 =====
+   前は記録カードの横幅いっぱいで、iPad では絵が 760px ほどに広がり、メモの字より絵が場所を取っていた。
+   **札の幅は 320px まで。** iPhone では記録カードのほうが細い（約260px）ので、見え方は変わらない。
+   iPad でも iPhone と同じくらいの大きさの札が、左に寄って並ぶ。
+   **iPad だけ別の形（横並び・小さい絵）にしないこと。** 端末ごとに札の形が変わると、同じ記録が別物に見える */
+.ft-linkcard{max-width:320px}

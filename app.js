@@ -23763,7 +23763,7 @@ function LinkCard({ link }) {
     const [thumbNg, setThumbNg] = (0, react_1.useState)(false);
     const [iconNg, setIconNg] = (0, react_1.useState)(false);
     const showThumb = !!link.thumb && !thumbNg;
-    return (react_1.default.createElement("a", { href: link.url, target: "_blank", rel: "noopener noreferrer", draggable: false, onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), className: "ft-link block rounded-xl border border-neutral-200 bg-white overflow-hidden ft-tap ft-tap-card" },
+    return (react_1.default.createElement("a", { href: link.url, target: "_blank", rel: "noopener noreferrer", draggable: false, onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), className: "ft-link ft-linkcard block rounded-xl border border-neutral-200 bg-white overflow-hidden ft-tap ft-tap-card" },
         showThumb && (react_1.default.createElement("span", { className: "block bg-neutral-100" },
             react_1.default.createElement("img", { src: link.thumb, alt: "", loading: "lazy", draggable: false, onError: () => setThumbNg(true), className: "block w-full", style: { aspectRatio: "16 / 9", objectFit: "cover" } }))),
         react_1.default.createElement("span", { className: "flex items-center gap-2 px-2.5 py-2" },
