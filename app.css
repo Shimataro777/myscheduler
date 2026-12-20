@@ -2231,3 +2231,14 @@ body{overflow-x:clip}
 .ft-pdue-d{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:calc(var(--fs-caption) * var(--ft-scale));font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
 .ft-pdue-st{padding-left:14px}
 .ft-pdue-more{padding:0 0 4px 22px;font-size:calc(var(--fs-caption) * var(--ft-scale));color:var(--tx-3)}
+
+/* ===== 11.3.2 コレクションの表：行の中身を、横一本の中心線にそろえる =====
+   丸（済み）・＞・選択肢の札・日付の札は、箱どうしでは中心がそろっていた。
+   ずれて見えたのは**字だけ**。Noto Sans JP は、行の箱のまん中より少し下に字の形が出る（iPhone で 約0.8px）。
+   箱は動かさず、字だけを持ち上げて、丸や＞と同じ高さに見せる。
+   **箱ごと（align-items や padding で）動かさないこと。** 丸・＞・絵まで一緒にずれて、また字だけが下がる */
+.ft-ptbl-name .ft-ccell-in,
+.ft-ctbl-c .ft-ccell-in{transform:translateY(-.06em)}
+/* 選択肢の札の字は、iPhone の表だけ（iPad の表は、もともと字が少し上にある） */
+.ft-ptbl-g .ft-copt-t{transform:translateY(-.03em)}
+.ft-ptbl-g .ft-ccell-date.on{padding-bottom:.14em}
