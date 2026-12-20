@@ -18098,18 +18098,14 @@ function compareUpdated(a, b) {
 }
 /* 記録の並べかえ。日付が同じときは、いつもの並び（compareTimeline）にする */
 function sortRecords(list, order) {
-    /* 最新順は、日付も時刻も見ない。**更新日時だけで並べること。**
+    /* 11.3.0〜 どちらの並びも、古い順・新しい順をえらべる（ordDesc）。 */
+    const desc = ordDesc(order);
+    /* 更新順は、日付も時刻も見ない。**更新日時だけで並べること。**
        固定した記録は、ほかの並びと同じくまっ先に出す */
-    if (order === "recent") {
-        return list.slice().sort((a, b) => {
-            if (!!a.pinned !== !!b.pinned)
-                return a.pinned ? -1 : 1;
-            const ua = a.updatedAt || a.createdAt || "";
-            const ub = b.updatedAt || b.createdAt || "";
-            return ub.localeCompare(ua);
-        });
+    if (ordKey(order, "old") === "recent") {
+        return list.slice().sort((a, b) => compareRecUpdated(a, b, desc));
     }
-    /* 時間順：日付ごとにまとめて、古い日から並べる。
+    /* 時間順：日付ごとにまとめて、古い日から並べる（新しい順は新しい日から）。
        固定した記録は、その日のはじめに置く（compareTimelineが見る） */
     const byDate = new Map();
     list.forEach((r) => {
@@ -18118,35 +18114,47 @@ function sortRecords(list, order) {
             byDate.set(k, []);
         byDate.get(k).push(r);
     });
-    const keys = [...byDate.keys()].sort((a, b) => a.localeCompare(b));
+    const keys = [...byDate.keys()].sort((a, b) => (desc ? b.localeCompare(a) : a.localeCompare(b)));
     const out = [];
-    keys.forEach((k) => out.push(...byDate.get(k).sort(compareTimeline)));
+    keys.forEach((k) => out.push(...byDate.get(k).sort(desc ? compareTimelineDesc : compareTimeline)));
     return out;
+}
+/* 更新順（11.3.0〜 向きつき）。固定はどちらでもまっ先 */
+function compareRecUpdated(a, b, desc) {
+    if (!!a.pinned !== !!b.pinned)
+        return a.pinned ? -1 : 1;
+    const ua = a.updatedAt || a.createdAt || "";
+    const ub = b.updatedAt || b.createdAt || "";
+    return desc ? ub.localeCompare(ua) : ua.localeCompare(ub);
 }
 /* 時間順・更新順の切り替え。**並べかえの部品は、いつも右はしに置くこと** */
 const ORDER_CYCLE = { old: "recent", recent: "old" };
 const ORDER_LABEL = { old: "\u6642\u9593\u9806", recent: "\u66F4\u65B0\u9806" };
+/* 11.3.0〜 押すと並び順の紙（OrderPickSheet）。中身は SortToggle と同じ（OrderButton） */
 function OrderToggle({ value, onChange }) {
-    const cur = ORDER_LABEL[value] ? value : "old";
-    return (react_1.default.createElement("button", { type: "button", onClick: () => onChange(ORDER_CYCLE[cur]), "aria-label": `並べ替え：いま${ORDER_LABEL[cur]}`, className: "h-9 pl-2 pr-2.5 flex items-center gap-1 rounded-full fs-label font-bold text-neutral-500 hover:bg-neutral-100 ft-tap ft-tap-icon shrink-0" },
-        react_1.default.createElement(lucide_react_1.ArrowRightLeft, { size: 14, style: { transform: "rotate(90deg)" } }),
-        ORDER_LABEL[cur]));
+    return react_1.default.createElement(OrderButton, { value, onChange, options: SORT_RECORD_OPTIONS, className: "shrink-0" });
 }
 /* 並べかえ。**固定したものを、まっ先に出すこと**（記録の並びと同じ考え方）。
    counts は id → 件数 の Map。「件数順」（フォルダだけ、2.13.0〜）のときに渡す。
    **件数が同じときは、無音順にならないよう名前順で決めること** */
-const sortItems = (list, mode, counts) => list.slice().sort((a, b) => {
-    if (!!a.pinned !== !!b.pinned)
-        return a.pinned ? -1 : 1;
-    if (mode === "count" && counts) {
-        const ca = counts.get(a.id) || 0;
-        const cb = counts.get(b.id) || 0;
-        if (ca !== cb)
-            return cb - ca; // 多い順
-        return compareName(a, b);
-    }
-    return mode === "updated" ? compareUpdated(a, b) : compareName(a, b);
-});
+/* 11.3.0〜 mode は「鍵」か「鍵:向き」（ORDER_DEFS）。向きを書かないときは、前の版と同じいつもの向き */
+const sortItems = (list, mode, counts) => {
+    const key = ordKey(mode, "name"), desc = ordDesc(key === ordKey(mode) ? mode : key);
+    return list.slice().sort((a, b) => {
+        if (!!a.pinned !== !!b.pinned)
+            return a.pinned ? -1 : 1;
+        if (key === "count" && counts) {
+            const ca = counts.get(a.id) || 0;
+            const cb = counts.get(b.id) || 0;
+            if (ca !== cb)
+                return desc ? cb - ca : ca - cb;
+            return compareName(a, b);
+        }
+        if (key === "updated" || key === "recent")
+            return desc ? compareUpdated(a, b) : compareUpdated(b, a);
+        return desc ? compareName(b, a) : compareName(a, b);
+    });
+};
 /* 「大事な記録に付ける印」（星・！・ハート）は廃止した（2.17.0〜）。
    記録の mark、フォルダの marked、探す・フォルダの条件の「印つき」も、すべて無い。
    **戻さないこと。** 古い記録・バックアップに mark / marked が残っていても、読み込むときに落とす
@@ -18594,15 +18602,17 @@ const TYPE_RANK = { schedule: 0, checklist: 1, memo: 2 };
 const typeRank = (r) => (TYPE_RANK[r.type] === undefined ? 3 : TYPE_RANK[r.type]);
 /* 並び順。**固定したものを、まっ先に出すこと。**
    そのあとは groupRank の順。同じ組の中では、終日が先・時刻のあるものは時間順 */
-function compareTimeline(a, b) {
+function compareTimeline(a, b, desc) {
     if (!!a.pinned !== !!b.pinned)
         return a.pinned ? -1 : 1;
     const ga = groupRank(a), gb = groupRank(b);
     if (ga !== gb)
         return ga - gb;
+    /* 11.3.0〜 時間順の「新しい順」（desc）は、時刻のある記録を遅い時刻から。
+       まとまり（固定 → 終日 → 時間 → いつでも）の順は変えない（日の見え方・余白と線の決まりを崩さないため） */
     const ra = timeRank(a), rb = timeRank(b);
     if (ra !== rb)
-        return ra - rb;
+        return desc === true ? rb - ra : ra - rb;
     /* **同じ時刻を書いた順にしないこと。** 予定・リスト・メモの順にそろえる */
     const ta = typeRank(a), tb = typeRank(b);
     if (ta !== tb)
@@ -18614,8 +18624,9 @@ function compareTimeline(a, b) {
         const ub = b.updatedAt || b.createdAt || "";
         return ua.localeCompare(ub);
     }
-    return (a.createdAt || "").localeCompare(b.createdAt || "");
+    return desc === true ? (b.createdAt || "").localeCompare(a.createdAt || "") : (a.createdAt || "").localeCompare(b.createdAt || "");
 }
+const compareTimelineDesc = (a, b) => compareTimeline(a, b, true);
 /* チェックリストの達成度 */
 function doneRatio(r) {
     const items = (r && r.items) || [];
@@ -19866,15 +19877,9 @@ function ListSearchBar({ value, onChange, placeholder, right }) {
 }
 /* 押すたびに options を順ぐりに切り替える。**options を渡さなければ、これまでどおり名前順／更新順の2つ**（2.13.0〜）。
    フォルダはここに件数順を足した3つを渡す（FOLDER_SORT_OPTIONS） */
+/* 11.3.0〜 押すと並び順の紙（OrderButton）。向き（古い順・新しい順など）もえらべる */
 function SortToggle({ value, onChange, onDark, options }) {
-    const opts = options || SORT_NAME_OPTIONS;
-    const idx = Math.max(0, opts.findIndex((o) => o.value === value));
-    const cur = opts[idx] || opts[0];
-    const next = opts[(idx + 1) % opts.length];
-    return (react_1.default.createElement("button", { type: "button", onClick: () => onChange(next.value), "aria-label": `並べ替え：${cur.label}`, className: "h-9 pl-2 pr-2.5 flex items-center gap-1 rounded-full fs-label font-bold ft-tap ft-tap-icon "
-            + (onDark ? "text-white/80" : "text-neutral-500 hover:bg-neutral-100") },
-        react_1.default.createElement(lucide_react_1.ArrowRightLeft, { size: 14, style: { transform: "rotate(90deg)" } }),
-        cur.label));
+    return react_1.default.createElement(OrderButton, { value, onChange, onDark, options: options || SORT_NAME_OPTIONS });
 }
 function HelpTip({ text, label }) {
     const btnRef = (0, react_1.useRef)(null);
@@ -23800,8 +23805,11 @@ function headOfText(t, maxChars = LONG_CHARS, maxLines = LONG_LINES) {
 /* **見た目だけの箱にすること。** 開く/たたむの状態は、
    カード側（RecordRow）が持つ。カード本体をタップしても切り替わるようにするため、
    ここに専用のボタンや自前の state を持たせない */
+/* 11.3.1〜 メモは、URL のすぐ下に札（サムネイル）を出す（cards）。
+   たたんでいるときは、見えている部分にある URL の札だけ（持ち主の指示：A案）。
+   **切れた URL の札を出さないこと。** fullText にある URL と同じものだけを札にする */
 function LongText({ text, className, open, long }) {
-    return (react_1.default.createElement(LinkedText, { text: open || !long ? text : headOfText(text, MEMO_LONG_CHARS, MEMO_LONG_LINES), className: className }));
+    return (react_1.default.createElement(LinkedText, { text: open || !long ? text : headOfText(text, MEMO_LONG_CHARS, MEMO_LONG_LINES), className: className, cards: true, fullText: text }));
 }
 /* 本文に入っている住所を、あとから札で見せる。
    **本文の字を置き換えないこと。** 書いたとおりが残っているほうが読みやすい。
@@ -23844,7 +23852,10 @@ function placeMapUrl(text) {
 function isFromLink(e) {
     return !!(e && e.target && e.target.closest && e.target.closest("a"));
 }
-function LinkedText({ text, className }) {
+/* cards（11.3.1〜）：URL のすぐ下に札（LinkCard）を差し込む。数の上限はない。
+   同じ URL が二度出てきたら、札は最初の1枚だけ。
+   fullText：たたんだ本文を渡すときの、元の全文。末尾で切れた URL を札にしないため */
+function LinkedText({ text, className, cards, fullText }) {
     if (!text)
         return null;
     const parts = [];
@@ -23853,17 +23864,49 @@ function LinkedText({ text, className }) {
     src.replace(URL_REGEX, (m, idx) => {
         if (idx > last)
             parts.push({ t: src.slice(last, idx) });
-        parts.push({ t: m, url: m });
+        /* たたんだときに付く「…」は住所ではない。リンクから外して字として出す（11.3.1〜） */
+        const tail = (m.match(/…+$/) || [""])[0];
+        const u = tail ? m.slice(0, -tail.length) : m;
+        if (u)
+            parts.push({ t: u, url: u });
+        if (tail)
+            parts.push({ t: tail });
         last = idx + m.length;
         return m;
     });
     if (last < src.length)
         parts.push({ t: src.slice(last) });
-    return (react_1.default.createElement("span", { className: "ft-text whitespace-pre-line break-words " + (className || "") }, parts.map((p, i) => p.url
-        /* **住所だけ太字にしないこと。** そこだけ浮いて、本文が読みにくくなる。
-           字体も大きさも太さも本文のまま、色だけで「押せる」と伝える */
-        ? react_1.default.createElement("a", { key: i, href: p.url, target: "_blank", rel: "noopener noreferrer", draggable: false, onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), className: "ft-link text-sky-700" }, p.t)
-        : react_1.default.createElement(react_1.default.Fragment, { key: i }, p.t))));
+    const whole = cards && fullText != null && String(fullText) !== src
+        ? new Set(String(fullText).match(URL_REGEX) || []) : null;
+    const seen = new Set();
+    const kids = [];
+    let afterCard = false;
+    parts.forEach((p, i) => {
+        if (p.url) {
+            /* **住所だけ太字にしないこと。** そこだけ浮いて、本文が読みにくくなる。
+               字体も大きさも太さも本文のまま、色だけで「押せる」と伝える */
+            kids.push(react_1.default.createElement("a", { key: i, href: p.url, target: "_blank", rel: "noopener noreferrer", draggable: false, onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), className: "ft-link text-sky-700" }, p.t));
+            afterCard = false;
+            if (cards && !seen.has(p.url) && (!whole || whole.has(p.url))) {
+                const info = linkInfo(p.url);
+                if (info) {
+                    seen.add(p.url);
+                    kids.push(react_1.default.createElement("span", { key: "c" + i, className: "block mt-1.5 mb-2" }, react_1.default.createElement(LinkCard, { link: info })));
+                    afterCard = true;
+                }
+            }
+            return;
+        }
+        /* 札のすぐあとの改行（と行末の空白）は1つ外す。札が行を区切るので、
+           そのまま残すと札の下に空行がひとつ増えて見える */
+        let t = p.t;
+        if (afterCard)
+            t = t.replace(/^[ \t\u3000]*\n?/, "");
+        afterCard = false;
+        if (t)
+            kids.push(react_1.default.createElement(react_1.default.Fragment, { key: i }, t));
+    });
+    return (react_1.default.createElement("span", { className: "ft-text whitespace-pre-line break-words " + (className || "") }, kids));
 }
 /* ============================================================
    記録の入力画面
@@ -24523,7 +24566,8 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                 err && react_1.default.createElement("p", { className: "fs-body-sm font-bold text-rose-700 mb-3" }, err),
                 (rec.type === "schedule" || rec.type === "checklist") && (react_1.default.createElement("input", { value: rec.title, onChange: (e) => set({ title: e.target.value }), placeholder: "タイトル", className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } })),
                 /* 予定の種類（10.67.0〜）。タイトルのすぐ下。押すと下から種類の紙 */
-                rec.type === "schedule" && react_1.default.createElement(KindRow, { rec: rec, onPick: (id) => set(id === "joy" && rec.scope === "day" ? { kind: id, joy: true } : { kind: id }) }),
+                /* 11.3.0〜 種類をえらんでも「あと何日に出す」は動かさない（持ち主の指示。どの種類でも、オンオフは自分で決める） */
+                rec.type === "schedule" && react_1.default.createElement(KindRow, { rec: rec, onPick: (id) => set({ kind: id }) }),
                 /* ②終日・開始・終了・繰り返し。既定は折りたたみ、要約タップで展開 */
                 rec.type === "checklist" && (react_1.default.createElement(WhenCollapse, { rec: rec, onChange: set, summary: checklistWhenSummary(rec), open: whenOpen, onToggle: () => setWhenOpen((v) => !v) },
                     react_1.default.createElement(RowCard, { className: "mb-3" },
@@ -24567,9 +24611,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                             react_1.default.createElement(Switch, { on: !!rec.byDue, label: "\u7D42\u4E86\u65E5\u3092\u7DE0\u3081\u5207\u308A\u306B\u3059\u308B", onChange: (v) => set(v ? { byDue: true, endDate: rec.endDate || rec.date, repeat: { freq: "none", days: [], until: "", skip: [] } } : { byDue: false, dueDone: false }) }))),
                     !rec.byDue && react_1.default.createElement(RepeatRow, { value: rec.repeat, onChange: (v) => set({ repeat: v }), scope: rec.scope }))),
                 /* 楽しみ（2.31.0〜）。オンにした予定は、Today の上に「あと何日」で出る */
-                rec.type === "schedule" && rec.scope === "day" && (react_1.default.createElement(RowCard, { className: "mb-3" },
-                    react_1.default.createElement(SheetRow, { label: "あと何日に出す", last: true, help: "Today の上に「あと何日」の札で出ます。種類で「楽しみ」をえらぶと、自動でオンになります。" },
-                        react_1.default.createElement(Switch, { on: !!rec.joy, label: "あと何日に出す", onChange: (v) => set({ joy: v }) })))),
+                rec.type === "schedule" && rec.scope === "day" && react_1.default.createElement(JoyRow, { rec: rec, set: set }),
                 /* ④場所（単独。ほかの単独項目と同じ、枠つきの1行の欄） */
                 rec.type === "schedule" && (react_1.default.createElement("input", { value: rec.placeUrl, onChange: (e) => set({ placeUrl: e.target.value }), placeholder: "\u5834\u6240\u3001\u30D3\u30C7\u30AA\u901A\u8A71\u306A\u3069", inputMode: "url", className: inputCls + " mb-3" })),
                 /* ⑤メモ。色の欄は 10.67.0 でやめた（「種類」で決める） */
@@ -24638,6 +24680,17 @@ function KindBadge({ kind, size = 26, icon = 15, style }) {
         react_1.default.createElement(KindIcon, { icon: kind.icon, size: icon, color: c.deep }));
 }
 /* 予定の入力画面の「種類」の1行。押すと下から種類の紙 */
+/* 「あと何日に出す」（11.3.0〜 種類とは切りはなした）。
+   **種類をえらんだときに、ここを勝手にオン／オフしないこと**（持ち主の指示）。
+   種類を持たない古い予定は、r.joy から「楽しみ」の種類に見えている（kindOfRec）。切り替えたとたん種類まで変わって見えないよう、
+   そのとき見えている種類を r.kind に書いてから切り替える */
+function JoyRow({ rec, set }) {
+    const ce = react_1.default.createElement;
+    const kinds = useSchedKinds();
+    return ce(RowCard, { className: "mb-3" },
+        ce(SheetRow, { label: "あと何日に出す", last: true, help: "Today の上に「あと何日」の札で出ます。" },
+            ce(Switch, { on: !!rec.joy, label: "あと何日に出す", onChange: (v) => set({ joy: v, kind: rec.kind || kindOfRec(kinds, rec).id }) })));
+}
 function KindRow({ rec, onPick }) {
     const ce = react_1.default.createElement;
     const kinds = useSchedKinds();
@@ -25348,8 +25401,8 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
                 repeated && react_1.default.createElement(lucide_react_1.Repeat, { size: 12, className: "text-neutral-400 shrink-0" })),
             r.type === "memo" && r.ink && (r.title || "").trim() ? react_1.default.createElement("p", { className: "ft-inkttl" }, r.title.trim()) : null,
             r.type === "memo" && (r.text || "").trim() && (react_1.default.createElement(react_1.default.Fragment, null,
+                /* 11.3.1〜 メモの札は本文の中（URL のすぐ下）に出す。**下にまとめる LinkCards を戻さないこと**（二重に出る） */
                 react_1.default.createElement(LongText, { text: r.text, open: expanded, long: memoLong, className: "block fs-body leading-relaxed text-neutral-800" }),
-                react_1.default.createElement(LinkCards, { text: r.text }),
                 /* 「すべて表示／折りたたむ」は、本文・リンクカードの下、添付写真の上に置く（2.17.0〜）。
                    以前は写真の下（カードの最下部）だった。**写真の下へ戻さないこと** */
                 memoLong && (react_1.default.createElement("button", { type: "button", onClick: (e) => { e.stopPropagation(); setExpanded((v) => !v); }, onPointerDown: (e) => e.stopPropagation(), className: "block mt-1.5 fs-body-sm font-bold text-th-950" }, expanded ? "折りたたむ" : "すべて表示")))),
@@ -26059,17 +26112,13 @@ function DayTimeline({ date, records, onEdit, onToggleItem, selectMode, selected
         /* いつもの並び（終日 → 時刻 → リスト → メモ）が「時間順」。
            「更新順」は、日付・時刻を見ずに更新日時だけで並べる。
            **固定した記録は、どちらでも先に出すこと** */
-        if (order === "recent") {
-            return all.slice().sort((a, b) => {
-                if (!!a.pinned !== !!b.pinned)
-                    return a.pinned ? -1 : 1;
-                const ua = a.updatedAt || a.createdAt || "";
-                const ub = b.updatedAt || b.createdAt || "";
-                return ub.localeCompare(ua);
-            });
+        if (ordKey(order, "old") === "recent") {
+            const desc = ordDesc(order);
+            return all.slice().sort((a, b) => compareRecUpdated(a, b, desc));
         }
-        /* 10.67.0〜 種類で分けない。固定 → 終日 → 時間（予定・リスト・メモを混ぜて時間の順）→ いつでも（時刻のないリスト → メモ） */
-        return all.sort(compareTimeline);
+        /* 10.67.0〜 種類で分けない。固定 → 終日 → 時間（予定・リスト・メモを混ぜて時間の順）→ いつでも（時刻のないリスト → メモ）。
+           11.3.0〜 新しい順は「時間」のまとまりの中だけ遅い時刻から */
+        return all.sort(ordDesc(order) ? compareTimelineDesc : compareTimeline);
     }, [records, date, hidden, order, hideInk, schedKinds]);
     /* **絵文字を置かないこと。** 画面の調子がそこだけ変わって見える。
        「まだ〜ありません」の見せ方は、どの画面でも同じにすること
@@ -26089,7 +26138,7 @@ function DayTimeline({ date, records, onEdit, onToggleItem, selectMode, selected
        ・しるしの列の縦線：時刻のある記録どうしは実線、いつでも（時刻のないリスト・計画のやること・メモ）どうしは点線
        ・終日の予定は、左の列に小さく「終日」
        ・札と札の間は --gap-card、まとまりの間は --gap-group（app.css の余白のマスター） */
-    const recent = order === "recent";
+    const recent = ordKey(order, "old") === "recent";
     const secOf = (r) => (recent ? (r.pinned ? 0 : 4) : daySec(r));
     const firstMemo = list.findIndex((r) => secOf(r) === 3 && r.type === "memo");
     const lastAny = list.findIndex((r) => secOf(r) > 3);
@@ -26509,6 +26558,107 @@ const SORT_NAME_OPTIONS = [{ value: "name", label: "名前順" }, { value: "upda
 /* フォルダだけの並び順（2.13.0〜）。件数＝中に集まる記録の数（folderRecords）。多い順に出す */
 const FOLDER_SORT_OPTIONS = [...SORT_NAME_OPTIONS, { value: "count", label: "件数順" }];
 const SORT_RECORD_OPTIONS = [{ value: "old", label: "時間順" }, { value: "recent", label: "更新順" }];
+/* ============================================================
+   並び順の向き（11.3.0〜。持ち主の指示：時間の並びは、どれも古い順・新しい順の両方で並べたい）
+   ・並び順の値は「鍵」か「鍵:asc」「鍵:desc」。**向きを書かないときは、その鍵のいつもの向き（def）。**
+     いつもの向き＝前の版の並び。前の版の値（"old" "recent" "name" "updated" "count"）はそのまま同じ並びで読める
+   ・向きを足すのは鍵ぜんぶ（時間・更新・名前・件数）。えらび方はどこも OrderPickSheet ひとつ
+     （コレクションの「並べる列と順番」と同じ形：行を押す＝いつもの向き、右の2つの札＝向きをじかに）
+   ・画面の上の並び順の釦と、表示設定の「並び順」は、同じ値・同じ紙。**どちらかだけに選べるものを足さないこと**
+   ============================================================ */
+const ORDER_DEFS = {
+    old: { label: "時間順", short: "時間", dirs: ["古い順", "新しい順"], def: "asc" },
+    recent: { label: "更新順", short: "更新", dirs: ["古い順", "新しい順"], def: "desc" },
+    updated: { label: "更新順", short: "更新", dirs: ["古い順", "新しい順"], def: "desc" },
+    name: { label: "名前順", short: "名前", dirs: ["あ→ん", "ん→あ"], def: "asc" },
+    count: { label: "件数順", short: "件数", dirs: ["少ない順", "多い順"], def: "desc" },
+};
+function ordKey(v, fallback) {
+    const k = String(v || "").split(":")[0];
+    return ORDER_DEFS[k] ? k : fallback;
+}
+function ordDir(v) {
+    const [k, d] = String(v || "").split(":");
+    if (d === "asc" || d === "desc")
+        return d;
+    return ORDER_DEFS[k] ? ORDER_DEFS[k].def : "asc";
+}
+const ordDesc = (v) => ordDir(v) === "desc";
+/* いつもの向きなら鍵だけ（前の版でも読める） */
+function ordMake(k, d) {
+    const D = ORDER_DEFS[k];
+    return !D || !d || d === D.def ? k : k + ":" + d;
+}
+/* 「時間・新しい順」。釦と表示設定で同じ字 */
+function ordLabel(v, fallback) {
+    const k = ordKey(v, fallback || "old");
+    const D = ORDER_DEFS[k];
+    return D.short + "・" + D.dirs[ordDesc(k === ordKey(v) ? v : k) ? 1 : 0];
+}
+/* options（[{value,label}]）の中の鍵か。違えば先頭の鍵 */
+function ordIn(v, options) {
+    const keys = options.map((o) => o.value);
+    return keys.includes(ordKey(v)) ? ordMake(ordKey(v), ordDir(v)) : keys[0];
+}
+/* 並び順をえらぶ紙（11.3.0〜）。押した時点で決まって閉じる（KindPickSheet と同じ）。
+   行＝鍵（押すとその鍵のいつもの向き。いまの鍵なら向きはそのまま）、右の2つの札＝向き */
+function OrderPickSheet({ value, options, title, onPick, onCancel }) {
+    const ce = react_1.default.createElement;
+    const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_SHEET_MS);
+    const close = () => requestClose(onCancel);
+    const pick = (v) => requestClose(() => onPick(v));
+    const curK = ordKey(value), curD = ordDir(value);
+    return ce(RootLayer, null, (z) => ce("div", { className: "ft-sheet-wrap flex items-end justify-center", style: { zIndex: z }, onClick: close },
+        ce(BackgroundLock, null),
+        ce("div", { className: "absolute inset-0 bg-black/40 " + (closing ? "anim-fade-out" : "anim-fade") }),
+        ce("div", { className: "relative w-full max-w-lg bg-white rounded-t-2xl border-t border-neutral-100 shadow-lg flex flex-col ft-sheet-box " + (closing ? "anim-sheet-out" : "anim-sheet"), onClick: (e) => e.stopPropagation(), style: SAFE_BOTTOM(12) },
+            ce("div", { className: "flex items-center justify-between px-4 py-3 border-b border-neutral-200 shrink-0" },
+                ce("span", { className: "font-display fs-subhead text-neutral-900" }, title || "並び順"),
+                ce("button", { type: "button", onClick: close, "aria-label": "閉じる", className: "min-w-[52px] min-h-[46px] flex items-center justify-center rounded-xl text-neutral-500 hover:bg-neutral-100" },
+                    ce(lucide_react_1.X, { size: 28 }))),
+            ce("div", { className: "ft-sheet-body overflow-y-auto px-4 pt-3 pb-3" },
+                ce("div", { className: "ft-sopts ft-osopts" }, options.map((o) => {
+                    const D = ORDER_DEFS[o.value];
+                    const on = curK === o.value;
+                    return ce("div", { key: o.value, className: "ft-sopt ft-sopt2" + (on ? " on" : "") },
+                        ce("button", { type: "button", "aria-pressed": on, onClick: () => pick(on ? value : o.value), className: "ft-sopt-main ft-tap ft-tap-card" },
+                            ce("span", { className: "ft-sopt-r", style: on ? { borderColor: "var(--th-800)" } : undefined }, on ? ce("i", { style: { background: "var(--th-800)" } }) : null),
+                            ce("span", { className: "ft-sopt-t" }, o.label)),
+                        ce("span", { className: "ft-sopt-dirs", role: "group", "aria-label": `${o.label}の向き` }, ["asc", "desc"].map((d, k) => {
+                            const sel = on && curD === d;
+                            return ce("button", { key: d, type: "button", "aria-pressed": sel, onClick: () => pick(ordMake(o.value, d)), className: "ft-tap" + (sel ? " on" : ""), style: sel ? { background: "var(--th-800)", color: "#fff" } : undefined }, D.dirs[k]);
+                        })));
+                }))))));
+}
+/* 並び順の釦（11.3.0〜。画面の上の右はし）。前は押すたびに次の並びへ回していた。向きが増えたので、押すと紙でえらぶ */
+function OrderButton({ value, onChange, options, onDark, title, className }) {
+    const ce = react_1.default.createElement;
+    const [open, setOpen] = (0, react_1.useState)(false);
+    const cur = ordIn(value, options);
+    const lab = ordLabel(cur);
+    return ce(react_1.default.Fragment, null,
+        ce("button", { type: "button", onClick: () => setOpen(true), "aria-label": `並べ替え：${lab}`, "aria-haspopup": "dialog", className: "h-9 pl-2 pr-2.5 flex items-center gap-1 rounded-full fs-label font-bold ft-tap ft-tap-icon whitespace-nowrap "
+                + (onDark ? "text-white/80" : "text-neutral-500 hover:bg-neutral-100") + (className ? " " + className : "") },
+            ce(lucide_react_1.ArrowRightLeft, { size: 14, style: { transform: "rotate(90deg)" } }),
+            lab),
+        open && ce(OrderPickSheet, { value: cur, options, title, onCancel: () => setOpen(false), onPick: (v) => { setOpen(false); if (v !== cur)
+                onChange(v); } }));
+}
+/* 表示設定の行（11.3.0〜）。右に今の並び順、押すと画面と同じ紙 */
+function OrderValueRow({ label, sub, value, options, onChange, last, title }) {
+    const ce = react_1.default.createElement;
+    const [open, setOpen] = (0, react_1.useState)(false);
+    const cur = ordIn(value, options);
+    return ce(react_1.default.Fragment, null,
+        ce("button", { type: "button", onClick: () => setOpen(true), className: "w-full flex items-center gap-2 px-4 py-2 min-h-[58px] text-left ft-tap ft-tap-card " + (last ? "" : "border-b border-neutral-200") },
+            ce("span", { className: "flex-1 min-w-0" },
+                ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, label),
+                sub ? ce("span", { className: "block fs-caption text-neutral-500 truncate" }, sub) : null),
+            ce("span", { className: "fs-body text-neutral-700 shrink-0" }, ordLabel(cur)),
+            ce(lucide_react_1.ChevronRight, { size: 18, className: "text-neutral-400 shrink-0" })),
+        open && ce(OrderPickSheet, { value: cur, options, title: title || label + "の並び順", onCancel: () => setOpen(false), onPick: (v) => { setOpen(false); if (v !== cur)
+                onChange(v); } }));
+}
 /* 記録の並び順を、画面ごとに持つ（10.91.0〜。持ち主の指示）。prefs.recordOrders = { today, find, day, plan, folder }。
    決めていない画面は、前の版の共用の recordOrder を引き継ぐ（更新のとたん並びが変わって見えないように）。
    各画面の並び順の釦（OrderToggle）は、その画面のぶんだけを変える。表示設定の「並び順 → 記録」の紙でもまとめて変えられる */
@@ -26522,16 +26672,21 @@ const REC_ORDER_SCREENS = [
 function recOrderOf(prefs, key) {
     const m = prefs && prefs.recordOrders;
     const v = m && m[key];
-    return v === "recent" || v === "old" ? v : ((prefs && prefs.recordOrder) === "recent" ? "recent" : "old");
+    return isRecOrder(v) ? ordIn(v, SORT_RECORD_OPTIONS) : ((prefs && prefs.recordOrder) === "recent" ? "recent" : "old");
+}
+/* 11.3.0〜 "old" "recent" に向き（:asc / :desc）が付いたものも */
+function isRecOrder(v) {
+    const k = ordKey(v);
+    return (k === "old" || k === "recent") && /^[a-z]+(:(asc|desc))?$/.test(String(v));
 }
 function setRecOrder(p, key, v) {
-    return { ...p, recordOrders: { ...((p && p.recordOrders) || {}), [key]: v === "recent" ? "recent" : "old" } };
+    return { ...p, recordOrders: { ...((p && p.recordOrders) || {}), [key]: isRecOrder(v) ? ordIn(v, SORT_RECORD_OPTIONS) : "old" } };
 }
 function cleanRecOrders(m) {
     const out = {};
     if (m && typeof m === "object")
-        REC_ORDER_SCREENS.forEach((s) => { if (m[s.key] === "recent" || m[s.key] === "old")
-            out[s.key] = m[s.key]; });
+        REC_ORDER_SCREENS.forEach((s) => { if (isRecOrder(m[s.key]))
+            out[s.key] = ordIn(m[s.key], SORT_RECORD_OPTIONS); });
     return out;
 }
 const SPANS = [{ key: "day", label: "日" }, { key: "week", label: "週" }, { key: "month", label: "月" }];
@@ -27797,7 +27952,7 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
     const swRef = (0, react_1.useRef)(null);
     const [swDir, setSwDir] = (0, react_1.useState)("");
     const swipeProps = psel.on ? {} : {
-        onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag]")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
+        onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag],.ft-sheet-wrap")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
         onTouchMove: (e) => { if (e.touches.length > 1)
             swRef.current = null; },
         onTouchEnd: (e) => {
@@ -27819,7 +27974,8 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
     };
     const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => (psel.on ? psel.toggle(p) : onOpenPlan(p)), onPin: onPinPlan, onMore: () => setEdit({ plan: p }), moreEdit: true, pressProps: psel.on ? undefined : press({ plan: p }), hitQ: q.trim() ? q : "", selecting: psel.on, selected: psel.ids.has(p.id), onToggleItem: (id) => onChangePlan(p.id, (pl) => planToggle(pl, id)) });
     const list = tab === "done" ? done : live;
-    return (ce("div", { className: "pad-fab", ...swipeProps },
+    /* 11.3.0〜 札の下の空いたところを払っても切り替わるよう、受ける面を画面の高さまで伸ばす（ft-swfill。フォルダの画面も同じ） */
+    return (ce("div", { className: "pad-fab ft-swfill", ...swipeProps },
         ce(TopChrome, null,
             ce(ScreenHeader, { title: "計画" }),
             ce(ListSearchBar, { value: q, onChange: setQ, placeholder: tab === "done" ? "達成済みの計画を検索" : "計画を検索", right: ce(SortToggle, { value: sort, onChange: onSort }) }),
@@ -28637,7 +28793,7 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
     const swRef = (0, react_1.useRef)(null);
     const [swDir, setSwDir] = (0, react_1.useState)("");
     const swipeProps = onKind && !gsel.on ? {
-        onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag]")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
+        onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag],.ft-sheet-wrap")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
         onTouchMove: (e) => { if (e.touches.length > 1)
             swRef.current = null; },
         onTouchEnd: (e) => {
@@ -28656,7 +28812,7 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
             onKind(to);
         },
     } : {};
-    return (react_1.default.createElement("div", { className: "pad-fab", ...swipeProps },
+    return (react_1.default.createElement("div", { className: "pad-fab ft-swfill", ...swipeProps },
         react_1.default.createElement(TopChrome, null,
             react_1.default.createElement(ScreenHeader, { title: "\u30D5\u30A9\u30EB\u30C0" }),
             react_1.default.createElement(ListSearchBar, { value: q, onChange: setQ, placeholder: kind === "coll" ? "コレクションを検索" : "フォルダを検索", right: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(DensityButton, { value: dens, onChange: setDens }), react_1.default.createElement(SortToggle, { value: sort, onChange: onSort, options: FOLDER_SORT_OPTIONS })) }),
@@ -28764,13 +28920,15 @@ function ColorSample({ kind, k, fg, bg, soft }) {
 }
 /* 記録の色の紙（10.2.0〜 1枚にまとめた）。記録・スケジュール・予定のしるし。draft は表示設定の下書き */
 /* 表示設定の「並び順 → 記録」の行の小さな字。全部同じなら「すべて 時間順」、ちがえば「更新順：探す・フォルダの中」 */
+/* 11.3.0〜 向きも入れた字（ordLabel）でまとめる。いちばん多い並びは字だけ、ほかは「並び：画面」 */
 function recOrderSummary(prefs) {
-    const rec = REC_ORDER_SCREENS.filter((s) => recOrderOf(prefs, s.key) === "recent");
-    if (!rec.length)
-        return "すべて 時間順";
-    if (rec.length === REC_ORDER_SCREENS.length)
-        return "すべて 更新順";
-    return "更新順：" + rec.map((s) => s.label).join("・");
+    const g = new Map();
+    REC_ORDER_SCREENS.forEach((s) => { const l = ordLabel(recOrderOf(prefs, s.key)); if (!g.has(l))
+        g.set(l, []); g.get(l).push(s.label); });
+    const groups = [...g.entries()].sort((a, b) => b[1].length - a[1].length);
+    if (groups.length === 1)
+        return "すべて " + groups[0][0];
+    return [groups[0][0], ...groups.slice(1).map(([l, ss]) => l + "：" + ss.join("・"))].join(" ／ ");
 }
 /* 画面ごとの記録の並び順をえらぶ紙（10.91.0〜）。1行＝1画面、右で 時間／更新 */
 function RecOrderSheet({ draft, onCancel, onDone }) {
@@ -28781,8 +28939,18 @@ function RecOrderSheet({ draft, onCancel, onDone }) {
             ce("span", { className: "flex-1 min-w-0" },
                 ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, s.label),
                 s.sub ? ce("span", { className: "block fs-caption text-neutral-500 truncate" }, s.sub) : null),
-            ce(PillTabs, { sm: true, className: "ft-pill-s2 shrink-0", tabs: SORT_RECORD_OPTIONS.map((o) => ({ key: o.value, label: o.label.replace("順", "") })), value: d[s.key], onChange: (v) => setD((x) => ({ ...x, [s.key]: v })) })))),
+            ce(OrderValueInline, { value: d[s.key], title: s.label + "の並び順", onChange: (v) => setD((x) => ({ ...x, [s.key]: v })) })))),
         null /* 10.98.0〜 使い方の一言はやめた */);
+}
+/* 記録の並び順の紙の、行の右（11.3.0〜）。今の並び順の字、押すと画面と同じ紙 */
+function OrderValueInline({ value, title, onChange }) {
+    const ce = react_1.default.createElement;
+    const [open, setOpen] = (0, react_1.useState)(false);
+    const cur = ordIn(value, SORT_RECORD_OPTIONS);
+    return ce(react_1.default.Fragment, null,
+        ce("button", { type: "button", onClick: () => setOpen(true), className: "shrink-0 flex items-center gap-1 h-10 pl-3 pr-2 rounded-full bg-neutral-100 fs-body-sm font-bold text-neutral-700 ft-tap" },
+            ordLabel(cur), ce(lucide_react_1.ChevronDown, { size: 16, className: "text-neutral-400" })),
+        open && ce(OrderPickSheet, { value: cur, options: SORT_RECORD_OPTIONS, title, onCancel: () => setOpen(false), onPick: (v) => { setOpen(false); onChange(v); } }));
 }
 function ColorsSheet({ draft, onCancel, onDone }) {
     const ce = react_1.default.createElement;
@@ -28944,10 +29112,9 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
                     /* 記録は画面ごと（10.91.0〜）。色と同じく1行にまとめ、押すと紙（RecOrderSheet）で画面ごとにえらぶ。
                        **画面の数だけ行をここに並べないこと。** 表示設定が縦に長くなる */
                     react_1.default.createElement(ColorGroupRow, { label: "記録", sub: recOrderSummary(draft), dots: [], onOpen: () => setOrderSheet(true) }),
-                    react_1.default.createElement(SheetRow, { label: "\u8A08\u753B" },
-                        react_1.default.createElement(PillTabs, { sm: true, className: "ft-pill-s2 shrink-0", tabs: SORT_NAME_OPTIONS.map((o) => ({ key: o.value, label: o.label.replace("順", "") })), value: draft.sortOrder || "name", onChange: (v) => set({ sortOrder: v }) })),
-                    react_1.default.createElement(SheetRow, { label: "\u30D5\u30A9\u30EB\u30C0", last: true },
-                        react_1.default.createElement(PillTabs, { sm: true, className: "ft-pill-s3 shrink-0", tabs: FOLDER_SORT_OPTIONS.map((o) => ({ key: o.value, label: o.label.replace("順", "") })), value: draft.folderSortOrder || "name", onChange: (v) => set({ folderSortOrder: v }) })))),
+                    /* 11.3.0〜 計画・フォルダも、画面の上の釦と同じ紙（OrderPickSheet）で、向きまでえらぶ */
+                    react_1.default.createElement(OrderValueRow, { label: "計画", value: draft.sortOrder || "name", options: SORT_NAME_OPTIONS, onChange: (v) => set({ sortOrder: v }) }),
+                    react_1.default.createElement(OrderValueRow, { label: "フォルダ", last: true, value: draft.folderSortOrder || "name", options: FOLDER_SORT_OPTIONS, onChange: (v) => set({ folderSortOrder: v }) }))),
             react_1.default.createElement("div", { className: "shrink-0 bg-white border-t border-neutral-200 px-4 py-3 flex gap-2", style: SAFE_BOTTOM(12) },
                 react_1.default.createElement("button", { type: "button", onClick: leave, className: BTN_SECONDARY + " btn-h-lg px-5 fs-subhead" }, "\u30AD\u30E3\u30F3\u30BB\u30EB"),
                 react_1.default.createElement("button", { type: "button", onClick: () => { onSave(draft); close(); }, disabled: !dirty, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" },
@@ -29740,7 +29907,7 @@ const HELP_SECTIONS = [
     },
     {
         title: "Today",
-        body: "日・週・月を切り替えて見ます。画面を左右にスワイプしても切り替わります。\n日付の前後は、両側の矢印と「今日」で移ります。\n並び順は、時間順と更新順から選べます。",
+        body: "日・週・月を切り替えて見ます。画面を左右にスワイプしても切り替わります。\n日付の前後は、両側の矢印と「今日」で移ります。\n並び順は、時間順・更新順と、古い順・新しい順を選べます。",
     },
     {
         title: "リスト",
@@ -30027,6 +30194,9 @@ html { scrollbar-gutter: stable; }
    ここで空けるのは、右下の＋にかぶらないぶんだけ */
 /* 下タブ（fixed）と、その上にある＋のぶんを空ける */
 .pad-fab { padding-bottom: calc(var(--ft-nav-h) + 96px); }
+/* 11.3.0〜 左右に払ってタブを切り替える画面（計画・フォルダ）。札が少なくても、下の空いたところで払えるよう画面の高さまで伸ばす。
+   .ft-page も 100vh なので、これで送れる長さは増えない */
+.pad-fab.ft-swfill { min-height: 100vh; }
 /* 下タブの画面の見出しと帯（TopChrome）。**sticky に戻さないこと**（TopChrome の説明）。
    z-index は、もとの見出し（25）と同じ。右下の＋（40）・下タブ（30）・重なる画面より下 */
 .ft-topchrome { position: fixed; top: 0; left: 0; right: 0; z-index: 25; }
@@ -31077,7 +31247,7 @@ const isInkNote = (r) => r && r.type === "memo" && r.ink && (r.images || [])[0];
 function NoteScreen({ records, onOpen, onNew }) {
     const [nq, setNq] = (0, react_1.useState)("");
     /* 並べ替え・一度に並べる数（7.12.0〜）。端末に覚える */
-    const [nsort, setNsortS] = (0, react_1.useState)(() => (uiGet("notesort") === "name" ? "name" : "updated"));
+    const [nsort, setNsortS] = (0, react_1.useState)(() => { const v = uiGet("notesort"); return ["name", "updated"].includes(ordKey(v)) ? ordIn(v, SORT_NAME_OPTIONS) : "updated"; });
     const setNsort = (v) => { setNsortS(v); uiSet("notesort", v); };
     const [ndens, setNdensS] = (0, react_1.useState)(() => { const n = Number(uiGet("notes-dens")); return n === 1 || n === 2 ? n : 0; });
     const setNdens = (n) => { setNdensS(n); uiSet("notes-dens", String(n)); };
@@ -31085,11 +31255,11 @@ function NoteScreen({ records, onOpen, onNew }) {
     const fctx = useFolders();
     const [tag, setTag] = (0, react_1.useState)("");
     const ce = react_1.default.createElement;
-    const notes = (0, react_1.useMemo)(() => records.filter(isInkNote).sort(nsort === "name"
-        /* 名前順：タイトルの読みの順。タイトルなしは後ろ */
+    const notes = (0, react_1.useMemo)(() => { const dn = ordDesc(nsort) ? -1 : 1; return records.filter(isInkNote).sort(ordKey(nsort) === "name"
+        /* 名前順：タイトルの読みの順。タイトルなしは後ろ（11.3.0〜 ん→あ のときも後ろ） */
         ? (a, b) => { const x = String(a.title || "").trim(), y = String(b.title || "").trim(); if (!x !== !y)
-            return x ? -1 : 1; return compareYomi(x, y) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")); }
-        : (a, b) => String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || ""))), [records, nsort]);
+            return x ? -1 : 1; return dn * compareYomi(x, y) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")); }
+        : (a, b) => -dn * String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || ""))); }, [records, nsort]);
     const tags = (0, react_1.useMemo)(() => { const ids = new Set(notes.map((r) => r.id)); return fctx.folders.filter((f) => (f.picked || []).some((x) => ids.has(x))); }, [notes, fctx.folders]);
     const tagOn = tags.some((f) => f.id === tag) ? tag : "";
     const tagSet = tagOn ? new Set((tags.find((f) => f.id === tagOn).picked) || []) : null;
@@ -34210,7 +34380,7 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
     const itemRecs = flat.map(planItemRec);
     const canSwipe = S.total > 0 && !arrange && !planSel.on;
     const swipeProps = canSwipe ? {
-        onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag]")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
+        onTouchStart: (e) => { const t = e.touches[0]; swRef.current = e.touches.length === 1 && t.clientX > 36 && !(e.target.closest && e.target.closest("input,textarea,[data-ft-drag],.ft-sheet-wrap")) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; },
         onTouchMove: (e) => { if (e.touches.length > 1)
             swRef.current = null; },
         onTouchEnd: (e) => {
