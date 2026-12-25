@@ -20432,6 +20432,17 @@ function useLockBackground() {
    iPhone は送り場の中を送って入力欄を見せるので、ページは送られず、動きは一度だけになる。
    ・❌ **こちらから送り場を送る処理を戻さないこと。** iPhone の動きと二重になる
    ・❌ **余白を rAF や setTimeout のあとで足さないこと。** iPhone の送りに間に合わない */
+/* 開いたらカーソルが入っている（11.4.0〜、iPhone だけ）。中身は installKeyboardInset の中で入れる。
+   ・prime(tag, hint)  … 押した瞬間（click の中）に、見えない入力欄へフォーカスしてキーボードを呼ぶ
+   ・primed()          … 呼んである最中か（＝新しく書くために開いた画面か）
+   ・adopt(getEl)      … 画面が出きってから、本物の入力欄へカーソルを移す
+   ・go(el)            … キーボードを出したまま、別の欄へ移る（Enter で次へ）
+   ・reveal(el)        … 打っている欄が、キーボードと上の帯に隠れないように送る */
+const ftKb = { prime: () => { }, primed: () => false, adopt: () => { }, go: (el) => { if (el)
+        el.focus(); }, reveal: () => { } };
+const IS_IPHONE = typeof navigator !== "undefined" && /iPhone|iPod/.test(navigator.userAgent || "");
+/* キーボードのすぐ上の帯（KbBar）の高さ。**GLOBAL_CSS の .ft-kbbar と同じ値にすること** */
+const KBBAR_H = 56;
 (function installKeyboardInset() {
     if (typeof window === "undefined" || typeof document === "undefined")
         return;
@@ -20584,6 +20595,8 @@ function useLockBackground() {
         return false;
     };
     const isProxy = (el) => !!(el && el.hasAttribute && el.hasAttribute("data-ft-kb-proxy"));
+    /* その欄の画面に、キーボードのすぐ上の帯（KbBar）が出るなら、その高さ。横向きでは出さない（GLOBAL_CSS と同じ条件） */
+    const barOf = (el) => { const o = el && el.closest && el.closest("[data-ft-overlay]"); return o && o.querySelector(".ft-kbbar") && (window.innerHeight || 0) > 500 ? KBBAR_H : 0; };
     const rawKb = () => Math.round(layoutHeight() - vH());
     const kbTopNow = () => (rawKb() >= 60 ? vH() + vTop() : layoutHeight() - guessKb());
     /* 送れる余地（--ft-kb）。全画面の送り場の最後・ページの最後に足す。足しても見た目は動かない */
@@ -21287,7 +21300,7 @@ function useLockBackground() {
            知らせがあとから来たら、finishPending のあとの合わせ直し（measure / adjustFor）で実際の高さに直る */
         const early = fromFallback === "early" && rawKb() < 60 && !layoutShrunk();
         if (early) {
-            const needE = Math.ceil(fieldBottom(p) + GAP + KB_EARLY_PAD - kbTopNow());
+            const needE = Math.ceil(fieldBottom(p) + GAP + barOf(p.el) + KB_EARLY_PAD - kbTopNow());
             if (needE > 0 && (window.innerWidth || 0) >= 700)
                 return;
         }
@@ -21317,7 +21330,7 @@ function useLockBackground() {
             rememberKb(rawKb());
         if (p.ctx === "overlay" && rawKb() >= 60)
             setFix(true);
-        const need = noKb ? 0 : Math.ceil(fieldBottom(p) + GAP + (early ? KB_EARLY_PAD : 0) - kbTopNow());
+        const need = noKb ? 0 : Math.ceil(fieldBottom(p) + GAP + barOf(p.el) + (early ? KB_EARLY_PAD : 0) - kbTopNow());
         let moved = false;
         if (need > 0) {
             if (p.ctx === "sheet") {
@@ -21444,7 +21457,7 @@ function useLockBackground() {
            ・覚えている高さが無い（はじめて）・キーボードがもう出ている・下のほうの欄 → これまでどおり見えない入力欄の流れ
            ・iOS の「タップで入れる」は使わない（preventDefault はしたまま）。押したところへカーソルを置くのもこちら */
         if (kbKnown() && rawKb() < 60 && !layoutShrunk()
-            && fieldBottom({ el, caret }) + GAP + KB_DIRECT_PAD <= layoutHeight() - guessKb()) {
+            && fieldBottom({ el, caret }) + GAP + barOf(el) + KB_DIRECT_PAD <= layoutHeight() - guessKb()) {
             setCtx(c);
             if (c !== "sheet")
                 setReserve(Math.max(shown > 0 ? shown : 0, guessKb()));
@@ -21485,6 +21498,112 @@ function useLockBackground() {
                 pending.timer = setTimeout(() => startSlide("early"), 0);
         }
     };
+    /* ---- 開いたらカーソルが入っている（11.4.0〜、iPhone だけ） ----
+       iOS は、指で押した瞬間（click の中）の focus でないとキーボードを出さない。入力画面が開くのは種類をえらぶ紙が
+       閉じたあと（約 0.36 秒後）なので、そこで focus() してもキーボードは出ない。そこで
+         1. 押した瞬間に見えない入力欄へフォーカスして、キーボードを呼ぶ（prime）
+         2. 入力画面が出きったら、いつもの流れ（pending → startSlide → finishPending）で本物へ移す（adopt）
+       ・**prime を setTimeout や Promise のあとで呼ばないこと。** キーボードが出なくなる
+       ・**画面が動いているあいだに本物へ移さないこと。** 本物がまだキーボードの裏の高さにあり、iOS が画面ぜんたいを押し上げる
+       ・入力画面が開かなかったら、2.5 秒で片づける */
+    let primed = null;
+    const dropPrimed = () => {
+        const q = primed;
+        primed = null;
+        if (!q)
+            return;
+        clearTimeout(q.timer);
+        if (q.proxy.parentNode) {
+            q.proxy.blur();
+            q.proxy.parentNode.removeChild(q.proxy);
+        }
+        onFocusOut();
+    };
+    ftKb.prime = (tag, hint) => {
+        if (!IS_IPHONE || !coarse())
+            return;
+        if (pending)
+            finishPending(false);
+        dropPrimed();
+        const proto = document.createElement(tag === "textarea" ? "textarea" : "input");
+        if (hint)
+            proto.setAttribute("enterkeyhint", hint);
+        const proxy = makeProxy(proto);
+        proxy.setAttribute("data-ft-stay", "");
+        try {
+            proxy.focus({ preventScroll: true });
+        }
+        catch (e) {
+            proxy.focus();
+        }
+        primed = { proxy, timer: setTimeout(dropPrimed, 2500) };
+    };
+    ftKb.primed = () => !!primed;
+    ftKb.adopt = (getEl) => {
+        const q = primed;
+        if (!q)
+            return;
+        const t0 = Date.now();
+        let last = null, same = 0;
+        const look = () => {
+            if (primed !== q)
+                return;
+            const el = getEl();
+            /* 別の欄を押した・キーボードを閉じた・画面が消えた：何もしない */
+            if (!el || !el.isConnected || document.activeElement !== q.proxy) {
+                dropPrimed();
+                return;
+            }
+            const top = el.getBoundingClientRect().top;
+            same = last !== null && Math.abs(top - last) < 0.5 ? same + 1 : 0;
+            last = top;
+            if (same < 2 && Date.now() - t0 < 1000) {
+                q.timer = setTimeout(look, 40);
+                return;
+            }
+            primed = null;
+            const c = ctxOf(el);
+            setCtx(c);
+            if (c !== "sheet")
+                setReserve(Math.max(shown > 0 ? shown : 0, guessKb()));
+            showRing(el);
+            /* 背の高い欄（メモの本文）は、1行めが見えれば足りる */
+            const caret = el.tagName === "TEXTAREA" ? { pos: (el.value || "").length, lineBottom: 32, padB: 0 } : null;
+            pending = { el, proxy: q.proxy, ctx: c, sc: null, caret, at: Date.now(), started: false, timer: 0, fallback: 0 };
+            if (rawKb() >= 60)
+                startSlide();
+            else
+                pending.fallback = setTimeout(() => startSlide(true), KB_FALLBACK_MS);
+        };
+        clearTimeout(q.timer);
+        look();
+    };
+    /* 打っている欄の下端を、キーボードと上の帯より上へ（全画面だけ） */
+    ftKb.reveal = (el) => {
+        if (!el || (rawKb() < 60 && !layoutShrunk()) || ctxOf(el) !== "overlay")
+            return;
+        const sc = scrollerOf(el, el.closest("[data-ft-overlay]"));
+        const need = Math.ceil(el.getBoundingClientRect().bottom + GAP + barOf(el) - kbTopNow());
+        if (sc && need > 0)
+            sc.scrollTop += need;
+    };
+    /* **先に送ってからフォーカスすること。** 本物の入力欄に、キーボードの裏になる位置で focus() しない */
+    ftKb.go = (el) => {
+        if (!el)
+            return;
+        ftKb.reveal(el);
+        try {
+            el.focus({ preventScroll: true });
+        }
+        catch (e) {
+            el.focus();
+        }
+        try {
+            const n = (el.value || "").length;
+            el.setSelectionRange(n, n);
+        }
+        catch (e) { }
+    };
     /* ---- キーボードの ^ v で移ったとき・見込みと違ったとき：隠れているぶんだけ合わせる ---- */
     const adjustFor = (el) => {
         if (!el || !isTyping(el) || isProxy(el) || pending)
@@ -21495,7 +21614,7 @@ function useLockBackground() {
         /* 全画面の textarea は iOS にまかせる（送り場はキーボードの上端で終わっている） */
         if (c === "overlay" && el.tagName === "TEXTAREA")
             return;
-        const need = Math.ceil(el.getBoundingClientRect().bottom + GAP - (vH() + vTop()));
+        const need = Math.ceil(el.getBoundingClientRect().bottom + GAP + (c === "overlay" ? barOf(el) : 0) - (vH() + vTop()));
         if (c === "sheet") {
             const box = sheetBoxOf(el);
             if (!box || Math.abs(need) < 2)
@@ -21514,6 +21633,27 @@ function useLockBackground() {
         else
             scrollPageBy(need, KB_UP_MS);
     };
+    /* ---- 書いている途中で紙・小窓が開いたら、キーボードを閉じる（11.4.1〜、指で使う端末） ----
+       iPhone はボタンを押しても入力欄から離れない。全画面（記録の入力画面など）で打っている途中に「種類」「日付」「フォルダに追加」を押すと、
+       キーボードが出たまま、下から出た紙がその裏に隠れて見えなかった。11.4.0 で、はじめからキーボードが出るようになり、かならず起きる形になった。
+       ・見張るのは、全画面の欄で打っているあいだだけ。足された紙（.ft-sheet-wrap）があれば、欄から離れる
+       ・紙の中の欄（開くと同時にカーソルが入るもの）へもう移っていれば、何もしない */
+    let sheetMo = null;
+    const watchSheets = (el) => {
+        if (sheetMo) {
+            sheetMo.disconnect();
+            sheetMo = null;
+        }
+        if (!el || ctxOf(el) !== "overlay" || typeof MutationObserver === "undefined")
+            return;
+        sheetMo = new MutationObserver((list) => {
+            const hit = list.some((m) => Array.prototype.some.call(m.addedNodes, (n) => n.nodeType === 1 && ((n.classList && n.classList.contains("ft-sheet-wrap")) || n.querySelector(".ft-sheet-wrap"))));
+            const a = document.activeElement;
+            if (hit && isTyping(a) && !isProxy(a) && ctxOf(a) === "overlay")
+                a.blur();
+        });
+        sheetMo.observe(document.body, { childList: true, subtree: true });
+    };
     let baseH = 0;
     /* 最後に合わせたキーボードの高さ。**高さが変わったときだけ**合わせ直す（2.16.7〜）。
        見える窓が指で動いただけ（visualViewport の scroll）で合わせ直すと、紙が指について動いて崩れた */
@@ -21524,6 +21664,7 @@ function useLockBackground() {
         const t = e.target;
         if (isProxy(t) || !isTyping(t) || !coarse())
             return;
+        watchSheets(t);
         if (pending && t === pending.el)
             return;
         if (pending)
@@ -21663,6 +21804,7 @@ function useLockBackground() {
             const a = document.activeElement;
             if (isTyping(a))
                 return;
+            watchSheets(null);
             if (pending)
                 finishPending(false);
             clearTimeout(settle);
@@ -21761,7 +21903,10 @@ function useLockBackground() {
         if (e.key !== "Enter" && e.keyCode !== 13)
             return;
         const t = e.target;
-        if (!isLineInput(t))
+        /* data-ft-enter ＝ やることの行（11.4.0〜）。改行できる欄だが、Enter に役目がある。
+           変換を確定する Enter をここで止めないと、確定しただけで次へ進む。欄からは離れない（data-ft-stay と同じ） */
+        const row = !!(t && t.hasAttribute && t.hasAttribute("data-ft-enter"));
+        if (!isLineInput(t) && !row)
             return;
         if (imeEnter(e)) {
             /* 確定の Enter は、各画面の onKeyDown（名前の決定・タグを作る・合言葉でひらく）へ届けない */
@@ -21772,7 +21917,7 @@ function useLockBackground() {
             return;
         /* 続けて書く欄（data-ft-stay。コレクション・ステップを足す欄、4.1.0〜）は、Enter で離れない。
            **ここを外さないこと。** 足すたびにキーボードが閉じて、続けて書けなかった */
-        if (t.closest && t.closest("[data-ft-stay]"))
+        if (row || (t.closest && t.closest("[data-ft-stay]")))
             return;
         /* 各画面の Enter の役目（決定・作る・検索する）を先にすませてから外す。
            capture で受けて setTimeout にしているのは、React の中で止められても必ず届くようにするため */
@@ -24121,8 +24266,38 @@ function ProgressLine({ done, total, items, time, color, strong, big }) {
                     react_1.default.createElement("span", { className: big ? "fs-body-sm" : "fs-caption", style: { fontWeight: 600 } }, "%")))),
         react_1.default.createElement(ProgressBar, { ratio: ratio, color: color.mid, deep: color.deep, height: big ? 10 : 6 })));
 }
+/* キーボードのすぐ上の帯（11.4.0〜、iPhone だけ）。打っているあいだは下の「キャンセル・保存」がキーボードの裏に隠れるため。
+   **先に欄から離れてから（blur）、ひと呼吸おいて実行すること。** iPhone はボタンを押しても欄から離れないので、
+   「やることを追加」に書きかけた字が入らないまま保存される。実行するときは、いちばん新しい関数を使う（ref） */
+function KbBar({ onCancel, onSave, canSave }) {
+    const ce = react_1.default.createElement;
+    const fns = (0, react_1.useRef)({});
+    fns.current = { onCancel, onSave };
+    const busy = (0, react_1.useRef)(false);
+    if (!IS_IPHONE)
+        return null;
+    const run = (k) => { if (busy.current)
+        return; busy.current = true; const a = document.activeElement; if (a && a.blur)
+        a.blur(); setTimeout(() => { busy.current = false; fns.current[k](); }, 60); };
+    return ce("div", { className: "ft-kbbar" },
+        ce("button", { type: "button", onClick: () => run("onCancel"), className: BTN_SECONDARY + " flex-1 fs-body" }, "キャンセル"),
+        ce("button", { type: "button", onClick: () => run("onSave"), disabled: !canSave, style: { flex: 1.4 }, className: BTN_PRIMARY + " fs-body" }, ce(lucide_react_1.Check, { size: 17 }), " 保存"));
+}
+/* 新しく書く画面を開いたら、はじめの欄（data-ft-first）へカーソルを入れる（11.4.0〜）。ftKb.prime を呼んで開いたときだけ働く */
+function useFirstCursor() {
+    const ref = (0, react_1.useRef)(null);
+    (0, react_1.useEffect)(() => { ftKb.adopt(() => ref.current && ref.current.querySelector("[data-ft-first]")); }, []);
+    return ref;
+}
+/* タイトルで Enter → 「やることを追加」の欄へ（11.4.0〜）。**やることがまだ無いときだけ。**
+   もう書いてあるリストでは、これまでどおりキーボードを閉じる（長いリストのいちばん下へ飛ばさない） */
+const titleEnter = (on, boxRef) => (on ? { "data-ft-stay": "", enterKeyHint: "next", onKeyDown: (e) => { if (e.key !== "Enter")
+        return; const el = boxRef.current && boxRef.current.querySelector("[data-ft-add]"); if (el) {
+        e.preventDefault();
+        ftKb.go(el);
+    } } } : {});
 /* due ＝ 計画のリストの手順（10.75.0〜）。所要時間の代わりに、行ごとの「期限」の日付。ほかは記録のリストとまったく同じ */
-function ChecklistEditor({ items, onChange, due, ph = "\u3084\u308B\u3053\u3068", addPh = "\u3084\u308B\u3053\u3068\u3092\u8FFD\u52A0" }) {
+function ChecklistEditor({ items, onChange, due, onDraft, ph = "\u3084\u308B\u3053\u3068", addPh = "\u3084\u308B\u3053\u3068\u3092\u8FFD\u52A0" }) {
     const [draft, setDraft] = (0, react_1.useState)("");
     const boxRef = (0, react_1.useRef)(null);
     const { dragId, setRow, handleProps, rowStyle } = useReorder(items, onChange);
@@ -24133,6 +24308,45 @@ function ChecklistEditor({ items, onChange, due, ph = "\u3084\u308B\u3053\u3068"
         onChange([...items, { id: uid(), text: t, done: false }]);
         setDraft("");
     };
+    /* 「やることを追加」に書きかけの字を、入力画面へ知らせる（11.4.1〜）。iPhone はボタンを押しても欄から離れないので、
+       まだ行になっていない字がある。知らせないと、途中保存に入らない・✕で確かめずに消える */
+    const draftText = draft.trim();
+    (0, react_1.useEffect)(() => { onDraft && onDraft(draftText); }, [draftText]);
+    /* ---- Enter（11.4.0〜、持ち主の指示） ----
+       **1回め＝改行、続けてもう1回＝次のやることへ。** 2回めで、1回めの改行は取りのぞく。
+       「続けて」は、1回めの場所と字の数で見分ける。あいだに字を打った・カーソルを動かしたら、また1回めから。
+       ・空の「やることを追加」で Enter ＝ 書き終わり。キーボードを閉じる
+       ・空の行で Enter ＝ そのまま次へ
+       ・変換を確定する Enter は、ここまで届かない（data-ft-enter。onKeyDown の imeEnter） */
+    const enterAt = (0, react_1.useRef)(null);
+    const onEnter = (e, key, value, next) => {
+        if (e.key !== "Enter" || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey)
+            return;
+        const el = e.target, pos = el.selectionStart, prev = enterAt.current;
+        enterAt.current = null;
+        if (!value.trim()) {
+            e.preventDefault();
+            next("");
+            return;
+        }
+        if (prev && prev.key === key && pos === el.selectionEnd && pos === prev.pos + 1 && value.length === prev.len + 1 && value[pos - 1] === "\n") {
+            e.preventDefault();
+            next(value.slice(0, pos - 1) + value.slice(pos));
+            return;
+        }
+        enterAt.current = { key, pos, len: value.length - (el.selectionEnd - pos) };
+    };
+    const addNext = (v) => { const t = v.trim(); if (!t) {
+        document.activeElement && document.activeElement.blur();
+        return;
+    } onChange([...items, { id: uid(), text: t, done: false }]); setDraft(""); };
+    const moving = (0, react_1.useRef)(false); /* 移る途中の blur で、同じ直しを2度書かない */
+    const rowNext = (i, v) => { if (v !== items[i].text)
+        setText(i, v); const box = boxRef.current; if (!box)
+        return; const rows = box.querySelectorAll("[data-ft-row]"); moving.current = true; ftKb.go(rows[i + 1] || box.querySelector("[data-ft-add]")); moving.current = false; };
+    /* 1件ふえる・行が伸びると、書く欄が下へずれる。キーボードの裏へ入らないように送る */
+    (0, react_1.useEffect)(() => { const a = document.activeElement; if (a && a.hasAttribute("data-ft-enter") && boxRef.current && boxRef.current.contains(a))
+        ftKb.reveal(a); }, [items, draft]);
     const setText = (i, v) => { const next = items.slice(); next[i] = { ...next[i], text: v }; onChange(next); };
     const setMin = (i, v) => { const next = items.slice(); next[i] = { ...next[i], min: Number(v) || 0 }; onChange(next); };
     /* **確かめずに消さないこと。** 書いた字が、ひと押しで消える */
@@ -24142,7 +24356,10 @@ function ChecklistEditor({ items, onChange, due, ph = "\u3084\u308B\u3053\u3068"
         items.length > 0 && (react_1.default.createElement("div", { className: "mb-1" }, items.map((it, i) => (react_1.default.createElement("div", { key: it.id, ref: setRow(it.id), style: rowStyle(it.id), className: "flex items-center gap-1 rounded-xl " + (dragId === it.id ? "bg-white" : "") },
             react_1.default.createElement("span", { className: "w-6 shrink-0 flex items-center justify-center" },
                 react_1.default.createElement("span", { className: "w-2 h-2 rounded-full bg-neutral-300" })),
-            react_1.default.createElement(TextArea, { bare: true, value: it.text, onChange: (e) => setText(i, e.target.value), placeholder: ph, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300" }),
+            react_1.default.createElement(TextArea, { bare: true, value: it.text, onChange: (e) => setText(i, e.target.value), placeholder: ph, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", "data-ft-enter": "", "data-ft-row": "", onKeyDown: (e) => onEnter(e, it.id, it.text || "", (v) => rowNext(i, v)),
+                /* 1回だけ Enter を押して離れたときの、おしりの改行は残さない */
+                onBlur: () => { const v = it.text || ""; if (!moving.current && /\n\s*$/.test(v))
+                    setText(i, v.replace(/\s+$/, "")); } }),
             due ? react_1.default.createElement(DateTap, { value: it.date || "", label: "\u671F\u9650", onChange: (v) => { const next = items.slice(); next[i] = { ...next[i], date: v || "" }; onChange(next); }, className: "ft-stepdue-in ft-tap" + (it.date ? " on" : "") }, it.date ? fmtDateShort(it.date) : react_1.default.createElement(lucide_react_1.CalendarDays, { size: 16 }))
                 : react_1.default.createElement(MinSelect, { value: it.min || 0, onChange: (v) => setMin(i, v), className: "w-[58px]" }),
             react_1.default.createElement("button", { type: "button", onClick: () => setDelIdx(i), "aria-label": "\u524A\u9664", className: "w-9 h-9 shrink-0 flex items-center justify-center rounded-xl text-neutral-300 hover:text-rose-700 ft-tap ft-tap-icon" },
@@ -24152,10 +24369,7 @@ function ChecklistEditor({ items, onChange, due, ph = "\u3084\u308B\u3053\u3068"
         react_1.default.createElement("div", { className: "flex items-center gap-1" },
             react_1.default.createElement("span", { className: "w-6 shrink-0 flex items-center justify-center text-neutral-300" },
                 react_1.default.createElement(lucide_react_1.Plus, { size: 15 })),
-            react_1.default.createElement(TextArea, { bare: true, value: draft, onChange: (e) => setDraft(e.target.value), placeholder: addPh, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", onKeyDown: (e) => { if (e.key === "Enter") {
-                    e.preventDefault();
-                    add();
-                } }, onBlur: add }),
+            react_1.default.createElement(TextArea, { bare: true, value: draft, onChange: (e) => setDraft(e.target.value), placeholder: addPh, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", "data-ft-enter": "", "data-ft-add": "", onKeyDown: (e) => onEnter(e, "__add", draft, addNext), onBlur: add }),
             react_1.default.createElement("button", { type: "button", onClick: add, disabled: !draft.trim(), "aria-label": "\u8FFD\u52A0", className: "w-10 h-10 shrink-0 flex items-center justify-center rounded-xl text-th-800 disabled:opacity-25 ft-tap ft-tap-icon" },
                 react_1.default.createElement(lucide_react_1.Check, { size: 18 })))));
 }
@@ -24413,6 +24627,8 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
     const [whenOpen, setWhenOpen] = (0, react_1.useState)(false);
     const N = useTypeNames();
     const color = useTypeColor(rec.type);
+    const boxRef = useFirstCursor();
+    const [draftText, setDraftText] = (0, react_1.useState)("");
     /* アンドゥ・リドゥ：直前の書きかえを丸ごと覚えておき、戻す／やり直すだけの単純な形にする。
        **rec 全体を積むこと。** 項目ごとに差分を持たせると、あとで一致しないおそれがある */
     const undoStack = (0, react_1.useRef)([]);
@@ -24455,6 +24671,12 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
        開き直したときに同じものがもう一枚あるように見える */
     const recRef = (0, react_1.useRef)(rec);
     recRef.current = rec;
+    /* 書きかけの字も1件として足したもの。**画面のほうは動かさない**（打っている最中の欄を空にすると、変換が切れる） */
+    const draftId = (0, react_1.useRef)("");
+    const withDraft = () => { const r = recRef.current; if (r.type !== "checklist" || !draftRef.current)
+        return r; draftId.current = draftId.current || uid(); return { ...r, items: [...(r.items || []), { id: draftId.current, text: draftRef.current, done: false }] }; };
+    const draftRef = (0, react_1.useRef)("");
+    draftRef.current = draftText;
     const doneRef = (0, react_1.useRef)(false);
     (0, react_1.useEffect)(() => {
         if (!dirty || !onAutoDraft)
@@ -24469,7 +24691,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
         /* **入れた覚えは必ず外すこと。** 外し忘れると、画面を閉じたあとも
            この仕掛けが残り、消したはずの下書きが書き戻される */
         const flush = () => { if (!doneRef.current)
-            onAutoDraft(recRef.current); };
+            onAutoDraft(withDraft()); };
         const onVis = () => { if (document.visibilityState === "hidden")
             flush(); };
         document.addEventListener("visibilitychange", onVis);
@@ -24503,7 +24725,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
         if (closing)
             return;
         try {
-            await onSave({ ...recRef.current, updatedAt: new Date().toISOString() }, { keepOpen: true });
+            await onSave({ ...withDraft(), updatedAt: new Date().toISOString() }, { keepOpen: true });
         }
         catch (e) {
             setErr("保存できませんでした");
@@ -24519,7 +24741,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
     const [confirmLeave, setConfirmLeave] = (0, react_1.useState)(false);
     const leave = () => { if (closing)
         return; doneRef.current = true; requestClose(() => onCancel()); };
-    const cancel = () => { if (dirty)
+    const cancel = () => { if (dirty || draftText)
         setConfirmLeave(true);
     else
         leave(); };
@@ -24559,12 +24781,12 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                 /* 途中保存（右上）。保存して、画面は閉じない。下の「保存」は保存して閉じる。
                    絵は「保存する」→「保存できた」（SaveArrowIcon / SaveCheckIcon）。
                    **星の印のボタンは廃止した（2.17.0〜）。ここはその場所** */
-                react_1.default.createElement("button", { type: "button", onClick: interimSave, disabled: !canSave || closing, "aria-label": "\u9014\u4E2D\u4FDD\u5B58", className: "min-h-[46px] px-2.5 flex items-center justify-center gap-1 rounded-full ft-tap ft-tap-icon shrink-0 " + (justSaved ? "" : "hover:bg-neutral-100"), style: { color: justSaved ? "#15803D" : "var(--th-800)", opacity: canSave ? 1 : 0.35 } },
+                react_1.default.createElement("button", { type: "button", onClick: interimSave, disabled: !(canSave || draftText) || closing, "aria-label": "\u9014\u4E2D\u4FDD\u5B58", className: "min-h-[46px] px-2.5 flex items-center justify-center gap-1 rounded-full ft-tap ft-tap-icon shrink-0 " + (justSaved ? "" : "hover:bg-neutral-100"), style: { color: justSaved ? "#15803D" : "var(--th-800)", opacity: canSave || draftText ? 1 : 0.35 } },
                     justSaved ? react_1.default.createElement(SaveCheckIcon, { size: 18 }) : react_1.default.createElement(SaveArrowIcon, { size: 18 }),
                     react_1.default.createElement("span", { className: "fs-label font-bold whitespace-nowrap" }, justSaved ? "\u4FDD\u5B58\u6E08\u307F" : "\u9014\u4E2D\u4FDD\u5B58"))),
-            react_1.default.createElement("div", { className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
+            react_1.default.createElement("div", { ref: boxRef, className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
                 err && react_1.default.createElement("p", { className: "fs-body-sm font-bold text-rose-700 mb-3" }, err),
-                (rec.type === "schedule" || rec.type === "checklist") && (react_1.default.createElement("input", { value: rec.title, onChange: (e) => set({ title: e.target.value }), placeholder: "タイトル", className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } })),
+                (rec.type === "schedule" || rec.type === "checklist") && (react_1.default.createElement("input", { value: rec.title, onChange: (e) => set({ title: e.target.value }), placeholder: "タイトル", "data-ft-first": "", ...titleEnter(rec.type === "checklist" && !(rec.items || []).length, boxRef), className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } })),
                 /* 予定の種類（10.67.0〜）。タイトルのすぐ下。押すと下から種類の紙 */
                 /* 11.3.0〜 種類をえらんでも「あと何日に出す」は動かさない（持ち主の指示。どの種類でも、オンオフは自分で決める） */
                 rec.type === "schedule" && react_1.default.createElement(KindRow, { rec: rec, onPick: (id) => set({ kind: id }) }),
@@ -24588,7 +24810,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                 /* ---- ③やることを追加 ④メモ。
                    ③→④の間だけ、ふだんの余白（mb-3）に加えて、めやす2行ぶんを足す（ft-gap-tasknote） ---- */
                 rec.type === "checklist" && (react_1.default.createElement("div", { className: "mb-3" },
-                    react_1.default.createElement(ChecklistEditor, { items: rec.items || [], onChange: (v) => set({ items: v }) }))),
+                    react_1.default.createElement(ChecklistEditor, { items: rec.items || [], onDraft: setDraftText, onChange: (v) => set({ items: v }) }))),
                 rec.type === "checklist" && (react_1.default.createElement(TextArea, { value: rec.body || "", onChange: (e) => set({ body: e.target.value }), minRows: 2, placeholder: "\u30E1\u30E2", className: "mb-3 ft-gap-tasknote" })),
                 /* ---- スケジュール（②終日・開始・終了・繰り返し）。既定は折りたたみ、要約タップで展開 ---- */
                 rec.type === "schedule" && (react_1.default.createElement(WhenCollapse, { summary: checklistWhenSummary(rec), open: whenOpen, onToggle: () => setWhenOpen((v) => !v) },
@@ -24628,7 +24850,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                     (rec.images || []).length > 0 && react_1.default.createElement("div", { className: "ft-inkthumb mb-2" }, react_1.default.createElement(Photo, { src: rec.images[0], className: "block w-full", style: { aspectRatio: String(rec.ink.ar || 1), objectFit: "contain", objectPosition: "top", maxHeight: 360 } })),
                     react_1.default.createElement(InkEditButton, { rec: rec, onChange: set, onDelete: onDelete ? () => { doneRef.current = true; onDelete(); } : null }))),
                 /* 手書きのメモは、字の本文を持たない（5.2.0〜）。タイトルだけ */
-                rec.type === "memo" && !rec.ink && (react_1.default.createElement(TextArea, { bare: true, value: rec.text, onChange: (e) => set({ text: e.target.value }), minRows: 6, placeholder: "\u30E1\u30E2", className: "mb-3" })),
+                rec.type === "memo" && !rec.ink && (react_1.default.createElement(TextArea, { bare: true, value: rec.text, onChange: (e) => set({ text: e.target.value }), minRows: 6, "data-ft-first": "", placeholder: "\u30E1\u30E2", className: "mb-3" })),
                 rec.type === "memo" && !rec.ink && (react_1.default.createElement("div", { className: "mb-3" },
                     react_1.default.createElement(ImagesField, { images: rec.images, onChange: (v) => set({ images: v }), onError: setErr }))),
                 /* 引用しているメモ（2.25.0〜）。✕で引用だけを外せる（もとのメモは消えない） */
@@ -24638,6 +24860,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                     react_1.default.createElement(PlanSelect, { value: rec.planId || "", onChange: (v) => set({ planId: v || null }), plans: (plans || []).filter((x) => x.kind !== "list"), placeholder: "\u8A08\u753B\u3092\u9078\u629E", title: "\u8A08\u753B\u3092\u9078\u629E" }))),
                 react_1.default.createElement("div", { className: "mt-3" },
                     react_1.default.createElement(FolderField, { recId: rec.id, value: rec.__folders, onChange: (v) => set({ __folders: v }) }))),
+            react_1.default.createElement(KbBar, { onCancel: cancel, onSave: finish, canSave: canSave || !!draftText }),
             react_1.default.createElement("div", { className: "shrink-0 bg-white border-t border-neutral-200 px-4 py-3 flex gap-2.5", style: SAFE_BOTTOM(12) },
                 react_1.default.createElement("button", { type: "button", onClick: cancel, className: BTN_SECONDARY + " flex-1 btn-h-lg fs-body" }, "\u30AD\u30E3\u30F3\u30BB\u30EB"),
                 onDelete && (react_1.default.createElement("button", { type: "button", onClick: () => setConfirmDel(true), className: BTN_DANGER_SOFT + " flex-1 btn-h-lg fs-body" }, "\u524A\u9664")),
@@ -24809,20 +25032,22 @@ function KindEditSheet({ kind, onCancel, onSave }) {
         })),
         ce("p", { className: "fs-caption text-neutral-500 mt-1" }, `${c.label}にしています`));
 }
-function TypeRow({ t, onPick, label, icon, colorKey, danger }) {
+function TypeRow({ t, onPick, onPress, label, icon, colorKey, danger }) {
     const N = useTypeNames();
     /* しるしは変えたいが色はほかにそろえたい、というときに colorKey で借りる */
     const base = useTypeColor(colorKey || t);
     /* 削除など、取り消せないもの（10.11.0〜）。赤い字と赤いしるし */
     const color = danger ? { soft: "#FDECEA", line: "#F7C9C4", deep: "#B42318" } : base;
     const [pressed, go] = useTapThen(() => onPick(t));
-    return (react_1.default.createElement("button", { type: "button", onClick: go, className: "w-full flex items-center gap-3 px-3 py-3 min-h-[64px] rounded-xl text-left ft-tap ft-tap-card "
+    /* onPress ＝ 押した瞬間（click の中）に、待たずに呼ぶ（11.4.0〜。キーボードを呼ぶため） */
+    return (react_1.default.createElement("button", { type: "button", onClick: () => { if (onPress && !pressed)
+            onPress(t); go(); }, className: "w-full flex items-center gap-3 px-3 py-3 min-h-[64px] rounded-xl text-left ft-tap ft-tap-card "
             + (pressed ? "bg-neutral-200 ft-tap-pressed" : "hover:bg-neutral-50") },
         react_1.default.createElement("span", { className: "w-12 h-12 rounded-xl flex items-center justify-center shrink-0", style: { background: color.soft, border: `1px solid ${color.line}`, color: color.deep } }, icon || typeIcon(t, 22)),
         react_1.default.createElement("span", { className: "flex-1 min-w-0 fs-subhead font-bold " + (danger ? "" : "text-neutral-900"), style: danger ? { color: color.deep } : undefined }, label || N[t] || TYPE_LABELS[t]),
         react_1.default.createElement(lucide_react_1.ChevronRight, { size: 18, className: "text-neutral-400 shrink-0" })));
 }
-function TypePickSheet({ onPick, onCancel, title = "記録の種類", types = TYPES, labels, icons, colorKeys, top, danger }) {
+function TypePickSheet({ onPick, onPress, onCancel, title = "記録の種類", types = TYPES, labels, icons, colorKeys, top, danger }) {
     /* 選んだときも下へ滑らせる（2.17.2〜）。**onPick を素通しにしないこと** */
     const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_SHEET_MS);
     const close = () => requestClose(onCancel);
@@ -24838,7 +25063,8 @@ function TypePickSheet({ onPick, onCancel, title = "記録の種類", types = TY
                     react_1.default.createElement(lucide_react_1.X, { size: 28 }))),
             top ? react_1.default.createElement("div", { className: "px-4 pt-3" }, top) : null,
             react_1.default.createElement("div", { className: "p-2" },
-                types.filter((t) => !(danger || []).includes(t)).map((t) => (react_1.default.createElement(TypeRow, { key: t, t: t, onPick: pick, colorKey: colorKeys ? colorKeys[t] : null, label: labels ? labels[t] : null, icon: icons ? icons[t] : null }))),
+                types.filter((t) => !(danger || []).includes(t)).map((t) => (react_1.default.createElement(TypeRow, { key: t, t: t, onPick: pick, onPress: onPress ? (k) => { if (!closing)
+                        onPress(k); } : undefined, colorKey: colorKeys ? colorKeys[t] : null, label: labels ? labels[t] : null, icon: icons ? icons[t] : null }))),
                 /* 削除などは、すこし離して下に（10.11.0〜）。ほかの行と押しまちがえない */
                 (danger || []).some((t) => types.includes(t)) ? react_1.default.createElement("div", { className: "ft-tps-sep", "aria-hidden": "true" }) : null,
                 types.filter((t) => (danger || []).includes(t)).map((t) => (react_1.default.createElement(TypeRow, { key: t, t: t, onPick: pick, danger: true, label: labels ? labels[t] : null, icon: icons ? icons[t] : null })))))));
@@ -30386,6 +30612,18 @@ html[data-ft-kb][data-ft-kbctx="page"] body { padding-bottom: var(--ft-kb, 0px);
 html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col { padding-bottom: var(--ft-kb, 0px); }
 html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col > .flex-1.overflow-y-auto ~ .shrink-0 { position: absolute; left: 0; right: 0; bottom: 0; }
 html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col > .flex-1.overflow-y-auto::after { height: var(--ft-kbfoot, 0px); }
+/* キーボードのすぐ上の帯（11.4.0〜。KbBar、iPhone だけ）。
+   送り場のすぐ下にふつうに並ぶ1段。キーボードが出きって外わくの下に余白（--ft-kb）が付いたときだけ出すので、ちょうどキーボードの上に乗る。
+   ・❌ position: fixed や、キーボードの高さからの計算で置かないこと（ずれる・まん中に写る）
+   ・❌ data-ft-kb の条件を外さないこと。閉じるときは余白（--ft-kb）が先に 0 になる。1こまだけ下の帯に重なって写る
+   ・❌ .shrink-0 を付けないこと。下のボタンの帯（FOOT_SEL）とみなされる
+   ・高さは KBBAR_H と同じ。横向き（高さ 500px 以下）では場所がないので出さない */
+.ft-kbbar { display: none; }
+html[data-ft-kb][data-ft-kbfix][data-ft-kbctx="overlay"] .ft-kbbar { display: flex; flex: none; box-sizing: border-box; height: 56px; padding: 6px 16px; gap: 10px; background: #fff; border-top: 1px solid #E5E5E5; }
+.ft-kbbar > button { min-height: 0 !important; height: 43px !important; }
+@media (max-height: 500px) { html[data-ft-kb][data-ft-kbfix][data-ft-kbctx="overlay"] .ft-kbbar { display: none; } }
+/* 背の低い iPhone（高さ 600px 以下）：送り場の下の余白（pb-28＝112px）がつかえて縮まず、帯の下が 12px キーボードに隠れた（11.4.1） */
+@media (max-height: 600px) { html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] .ft-col.pb-28 { padding-bottom: 16px; } }
 /* 重なる層の外わくも「切り取るだけで、送れない」形にする（2.17.0〜。.ft-sheet-wrap の 2.16.0 と同じ理由）。
    overflow: hidden の箱は、入力欄を見せるためにブラウザが送ることがあり、送られると見出しごとずれる */
 @supports (overflow: clip) { [data-ft-overlay] { overflow: clip; } }
@@ -34124,6 +34362,10 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
     const ce = react_1.default.createElement;
     const N = useTypeNames();
     const color = useTypeColor("checklist");
+    /* iPhone は ftKb.prime の流れでカーソルを入れる（11.4.0〜）。ほかの端末は、これまでどおり autoFocus */
+    const [auto] = (0, react_1.useState)(() => !!isNew && !ftKb.primed());
+    const boxRef = useFirstCursor();
+    const [draftText, setDraftText] = (0, react_1.useState)("");
     const [rec, setRec] = (0, react_1.useState)(() => ({ text: "", date: "", time: null, endDate: "", endTime: "", byDue: false, note: "", ...initial, sub: planSub(initial).map((s) => ({ ...s })) }));
     const [dirty, setDirty] = (0, react_1.useState)(false);
     const [whenOpen, setWhenOpen] = (0, react_1.useState)(false);
@@ -34151,7 +34393,7 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
     const canSave = !!String(rec.text || "").trim() || rec.sub.some((s) => String(s.text || "").trim());
     const leave = () => { if (!closing)
         requestClose(() => onClose()); };
-    const cancel = () => (dirty ? setConfirmLeave(true) : leave());
+    const cancel = () => (dirty || draftText ? setConfirmLeave(true) : leave());
     const finish = () => { if (closing || !canSave)
         return; onSave(planItemClean(rec)); leave(); };
     const dim = (off) => (off ? "opacity-40 pointer-events-none" : "");
@@ -34163,8 +34405,8 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
                     ce("span", { style: { color: color.deep } }, typeIcon("checklist", 17)),
                     ce("span", { className: "fs-subhead font-bold text-neutral-700 truncate" }, N.checklist || TYPE_LABELS.checklist)),
                 ce("span", { className: "min-w-[52px] shrink-0" })),
-            ce("div", { className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
-                ce("input", { value: rec.text, onChange: (e) => set({ text: e.target.value }), placeholder: "タイトル", autoFocus: !!isNew, className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } }),
+            ce("div", { ref: boxRef, className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
+                ce("input", { value: rec.text, onChange: (e) => set({ text: e.target.value }), placeholder: "タイトル", autoFocus: auto, "data-ft-first": "", ...titleEnter(!rec.sub.length, boxRef), className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } }),
                 ce(WhenCollapse, { summary, open: whenOpen, onToggle: () => setWhenOpen((v) => !v) },
                     ce(RowCard, { className: "mb-3" },
                         ce(SheetRow, { label: "終日" }, ce(Switch, { on: !noDate && allDay, label: "終日", onChange: (v) => (v ? set({ time: null, endTime: "", ...(rec.date ? {} : { date: todayStr() }) }) : setStart("09:00")) })),
@@ -34178,8 +34420,9 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
                                 ce("span", { className: dim(!noDate && allDay) }, ce(TimeInput, { pill: true, value: rec.endTime, placeholder: "時刻", onChange: (v) => set({ endTime: v, ...(rec.date ? {} : { date: todayStr() }) }) }))))),
                     /* 「終了日を締め切りにする」の切り替えはやめた（11.1.0〜）。終了日が開始日より後なら締め切り（planItemDue） */
                     null),
-                ce("div", { className: "mb-3" }, ce(ChecklistEditor, { items: rec.sub, onChange: (v) => set({ sub: v }), ph: "手順", addPh: "手順を追加" }) /* 10.94.0〜 手順ごとの期限はやめ、記録のリストと同じ「かかる時間」（min）。持ち主の指示 */),
+                ce("div", { className: "mb-3" }, ce(ChecklistEditor, { onDraft: setDraftText, items: rec.sub, onChange: (v) => set({ sub: v }), ph: "手順", addPh: "手順を追加" }) /* 10.94.0〜 手順ごとの期限はやめ、記録のリストと同じ「かかる時間」（min）。持ち主の指示 */),
                 ce(TextArea, { value: rec.note || "", onChange: (e) => set({ note: e.target.value }), minRows: 2, placeholder: "メモ", className: "mb-3 ft-gap-tasknote" })),
+            ce(KbBar, { onCancel: cancel, onSave: finish, canSave: canSave || !!draftText }),
             ce("div", { className: "shrink-0 bg-white border-t border-neutral-200 px-4 py-3 flex gap-2.5", style: SAFE_BOTTOM(12) },
                 ce("button", { type: "button", onClick: cancel, className: BTN_SECONDARY + " flex-1 btn-h-lg fs-body" }, "キャンセル"),
                 !isNew && onDelete ? ce("button", { type: "button", onClick: () => setConfirmDel(true), className: BTN_DANGER_SOFT + " flex-1 btn-h-lg fs-body" }, "削除") : null,
@@ -34410,7 +34653,7 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
                 : ce("div", { key: "list", className: CARD_LIST + " ft-pitems" + (swDir ? " ft-sw-" + swDir : "") }, flat.map((t, i) => { const r = itemRecs[i]; return ce(RecordRow, { key: t.id, r, showDate: !!t.date, leadText: t.date ? undefined : ["", ""], hideFolder: true, onEdit: () => openItem(t), onToggleItem: (rr, itemId) => patch((p) => planToggle(p, itemId === "__due" ? t.id : itemId)), selectMode: planSel.on, selected: planSel.ids.has(r.id), onSelect: planSel.toggle, onLongSelect: (rr) => planSel.startWith(rr) }); })),
         planSel.on ? ce("div", { style: { height: 84 } }) : null,
         ce(SelectBar, { sel: planSel, list: itemRecs }),
-        arrange || planSel.on ? null : ce("button", { type: "button", onClick: () => setEditItem({ t: { id: uid(), text: "", done: false, date: "", sec: "", sub: [] }, isNew: true }), className: "ft-addwk ft-tap ft-padd" }, ce(lucide_react_1.Plus, { size: 16 }), "リストを追加"),
+        arrange || planSel.on ? null : ce("button", { type: "button", onClick: () => { ftKb.prime("input", "next"); setEditItem({ t: { id: uid(), text: "", done: false, date: "", sec: "", sub: [] }, isNew: true }); }, className: "ft-addwk ft-tap ft-padd" }, ce(lucide_react_1.Plus, { size: 16 }), "リストを追加"),
         askItemNode,
         editItem ? ce(PlanItemForm, { key: editItem.t.id, initial: editItem.t, isNew: editItem.isNew, onClose: () => setEditItem(null), onDelete: () => removeTask(editItem.t.id), onSave: (nt) => patch((p) => { const list = planTodo(p); return list.some((x) => x.id === nt.id) ? { ...p, todo: list.map((x) => (x.id === nt.id ? { ...x, ...nt } : x)) } : { ...p, todo: [...planOrdered(p).map((x) => ({ ...x, sec: "" })), { ...nt, sec: "" }], secs: [] }; }) }) : null);
     const ev = planEvents(plan).length ? ce(PlanEvents, { plan, color, patch }) : null;
@@ -35741,6 +35984,11 @@ function AppMain() {
                                 typePick && (react_1.default.createElement(TypePickSheet, {
                                     /* フォルダの中の＋（10.73.0〜）：いちばん上に「いまある記録を入れる」。その下は新しく書く種類 */
                                     title: putInFolder ? "このフォルダに追加" : undefined,
+                                    /* 開いたらカーソルが入っている（11.4.0〜）。手書き・「いまある記録を入れる」では呼ばない */
+                                    onPress: (k) => { if (k === "memo")
+                                        ftKb.prime("textarea");
+                                    else if (k === "checklist" || k === "schedule")
+                                        ftKb.prime("input", k === "checklist" ? "next" : undefined); },
                                     onPick: (k) => { if (k === "__put") {
                                             const f = putInFolder;
                                             setTypePick(false); setInFolder(null); setPutInFolder(null);
