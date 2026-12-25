@@ -21637,7 +21637,7 @@ const KBBAR_H = 56;
     /* ---- 書いている途中で紙・小窓が開いたら、キーボードを閉じる（11.4.1〜、指で使う端末） ----
        iPhone はボタンを押しても入力欄から離れない。全画面（記録の入力画面など）で打っている途中に「種類」「日付」「フォルダに追加」を押すと、
        キーボードが出たまま、下から出た紙がその裏に隠れて見えなかった。11.4.0 で、はじめからキーボードが出るようになり、かならず起きる形になった。
-       ・見張るのは、全画面の欄で打っているあいだだけ。足された紙（.ft-sheet-wrap）があれば、欄から離れる
+       ・見張るのは、紙の外の欄（記録の入力画面、11.6.1〜 探す・計画・フォルダの検索欄も）で打っているあいだだけ。足された紙（.ft-sheet-wrap）があれば、欄から離れる
        ・紙の中の欄（開くと同時にカーソルが入るもの）へもう移っていれば、何もしない */
     let sheetMo = null;
     const watchSheets = (el) => {
@@ -21645,12 +21645,12 @@ const KBBAR_H = 56;
             sheetMo.disconnect();
             sheetMo = null;
         }
-        if (!el || ctxOf(el) !== "overlay" || typeof MutationObserver === "undefined")
+        if (!el || ctxOf(el) === "sheet" || typeof MutationObserver === "undefined")
             return;
         sheetMo = new MutationObserver((list) => {
             const hit = list.some((m) => Array.prototype.some.call(m.addedNodes, (n) => n.nodeType === 1 && ((n.classList && n.classList.contains("ft-sheet-wrap")) || n.querySelector(".ft-sheet-wrap"))));
             const a = document.activeElement;
-            if (hit && isTyping(a) && !isProxy(a) && ctxOf(a) === "overlay")
+            if (hit && isTyping(a) && !isProxy(a) && ctxOf(a) !== "sheet")
                 a.blur();
         });
         sheetMo.observe(document.body, { childList: true, subtree: true });
@@ -22244,7 +22244,12 @@ function useEdgeSwipeBack(onBack, canClose) {
      アプリの --ease-out と同じ曲線で、距離に応じた時間で送る
    ============================================================ */
 let smoothTopCancel = null;
+/* 横長の探す・計画・フォルダで、送れるのはページではなく左の中身（WideSplit。11.6.0〜） */
+const wideMain = () => document.querySelector(".ft-wfind:not(.in) > .ft-wfind-main");
 function smoothScrollToTop() {
+    const wm = wideMain();
+    if (wm && wm.scrollTop > 0)
+        wm.scrollTo({ top: 0, behavior: document.querySelector(".ft-still") || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) ? "auto" : "smooth" });
     if (smoothTopCancel)
         smoothTopCancel();
     const from = window.scrollY || document.documentElement.scrollTop || 0;
@@ -22315,7 +22320,7 @@ function useTabReturn(resetSig, { viewKey, atDefault, toDefault }) {
             return;
         handledSigRef.current = resetSig;
         const cur = latest.current;
-        const atTop = (window.scrollY || document.documentElement.scrollTop || 0) <= 2;
+        const atTop = (window.scrollY || document.documentElement.scrollTop || (wideMain() || {}).scrollTop || 0) <= 2;
         if (!cur.atDefault && armedRef.current !== cur.viewKey && !atTop) {
             /* 1回め：いまの表示のまま、上へ戻すだけ */
             armedRef.current = cur.viewKey;
@@ -27558,22 +27563,18 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
         toDefault: () => { if (sel.on)
             sel.stop(); clear(); },
     });
-    /* 横長（3.2.0〜）：左に条件（いつも開いたまま）、右に結果。条件の欄が横に伸びすぎず、結果も広く見える */
-    /* 横長（4.1.0 で作り直した）。左＝条件（画面の高さいっぱいの帯。動かない）、右＝結果（ここだけ送れる）。
-       週・月と同じ割り方（左 36%）。**左の帯を、中身の高さで縮めないこと。** 4.0.0 は左上に小さく固まって見えた。
-       まだ探していないときは、右に「最近の記録」を出す（空っぽにしない。説明の字は置かない） */
+    /* 横長（11.6.0〜）：左＝結果（ここだけ送れる）、右＝条件（画面の高さいっぱい。動かない）。分け方は WideSplit。
+       **条件を左へ戻さないこと。** 右手のフリック入力で、左の欄まで手が届きにくい（持ち主の指示）。
+       まだ探していないときは「最近の記録」を出す（空っぽにしない。説明の字は置かない） */
     if (wideFind) {
         const ce = react_1.default.createElement;
         const recent = !hasCriteria ? records.slice().sort((x, y) => String(y.updatedAt || y.createdAt || "").localeCompare(String(x.updatedAt || x.createdAt || ""))).slice(0, 12) : [];
-        const sec = (label, child) => ce("div", { className: "ft-wfind-sec" }, ce("div", { className: "ft-wfind-k" }, label), child);
+        const sec = (label, child) => ce(SideSec, { label }, child);
         const folderNames = tags.map((id) => fctx.folders.find((f) => f.id === id)).filter(Boolean);
         return ce("div", { className: "pad-fab" },
             ce(TopChrome, null, ce(ScreenHeader, { title: "探す" })),
-            ce("div", { className: "ft-wfind" },
-                ce("div", { className: "ft-wfind-l" },
-                    ce("div", { className: "ft-wfind-form" },
-                        sec("キーワード", ce(TextInput, { value: q, onChange: (e) => setQ(e.target.value), placeholder: "言葉で探す", onKeyDown: (e) => { if (e.key === "Enter")
-                                search(); } })),
+            ce(WideSplit, { side: ce(react_1.default.Fragment, null,
+                        sec("キーワード", ce(SideSearch, { value: q, onChange: setQ, placeholder: "言葉で探す", onEnter: search })),
                         sec("種類", ce(react_1.default.Fragment, null, ce("div", { className: "flex flex-wrap gap-1.5" }, TYPES.map((t) => ce(FilterPill, { key: t, on: types.includes(t), onClick: () => toggleType(t) }, typeIcon(t, 14), " ", N[t] || TYPE_LABELS[t])), ce(FilterPill, { on: types.includes(INK_TYPE), onClick: () => toggleType(INK_TYPE) }, ce(lucide_react_1.Pencil, { size: 14 }), " 手書き")), ce(KindFilterRow, { types: types, onToggleType: toggleType }))),
                         sec("フォルダ", ce("div", { className: "flex flex-wrap gap-1.5" },
                             folderNames.map((f) => ce("button", { key: f.id, type: "button", onClick: () => setTags(tags.filter((x) => x !== f.id)), className: "ft-wfind-chip ft-tap" }, ce(lucide_react_1.Folder, { size: 13 }), f.name || "（名前なし）", ce(lucide_react_1.X, { size: 13 }))),
@@ -27582,10 +27583,9 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
                             ce(DateInput, { value: from, onChange: (e) => setFromAuto(e.target.value), placeholder: "開始日", allowEmpty: true, className: "flex-1 min-w-0 ft-h-pill" }),
                             ce("span", { className: "fs-body-sm text-neutral-400 shrink-0" }, "〜"),
                             ce(DateInput, { value: to, onChange: (e) => setTo(e.target.value), placeholder: "終了日", allowEmpty: true, className: "flex-1 min-w-0 ft-h-pill" })))),
-                    ce("div", { className: "ft-wfind-go" },
+                foot: sel.on ? null : ce(react_1.default.Fragment, null,
                         (hasDraft || hasCriteria) && ce("button", { type: "button", onClick: clear, className: BTN_SECONDARY + " btn-h-lg px-4 fs-body shrink-0" }, "クリア"),
-                        ce("button", { type: "button", onClick: search, disabled: !hasDraft, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Search, { size: 17 }), " 検索する"))),
-                ce("div", { className: "ft-wfind-r" },
+                        ce("button", { type: "button", onClick: search, disabled: !hasDraft, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Search, { size: 17 }), " 検索する")) },
                     !hasCriteria ? ce(react_1.default.Fragment, null,
                         /* 10.94.0〜 最近の記録も、長押しで選べる（検索の結果と同じ） */
                         ce("div", { className: "ft-wfind-hd" }, ce("span", null, "最近の記録"), ce("span", { className: "flex-1" }), sel.on ? ce("div", { className: "ft-wfind-hd-r" }, ce(ListHeadRow, { sel: sel, list: recent })) : null),
@@ -27593,7 +27593,7 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
                         : ce(react_1.default.Fragment, null,
                             ce("div", { className: "ft-wfind-hd" }, ce("span", { className: "min-w-0 truncate" }, summary || "検索結果"), ce("span", { className: "flex-1" }), ce("div", { className: "ft-wfind-hd-r" }, ce(ListHeadRow, { sel: sel, list: results, right: `${results.length}件`, sort: ce(OrderToggle, { value: order, onChange: onOrder }) }))),
                             results.length === 0 ? ce("div", { className: "ft-noresult py-16 text-center" }, ce("p", { className: "fs-body text-neutral-400" }, "見つかりません"))
-                                : ce(CardWall, null, results.map((r) => ce(RecordRow, { key: r.id, r: r, showDate: true, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin, hits: hitWords.length ? recordHits(r, hitWords) : null, hitWords: hitWords, selectMode: sel.on, selected: sel.ids.has(r.id), onSelect: sel.toggle, onLongSelect: sel.can ? (r2) => sel.startWith(r2) : null })))))),
+                                : ce(CardWall, null, results.map((r) => ce(RecordRow, { key: r.id, r: r, showDate: true, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin, hits: hitWords.length ? recordHits(r, hitWords) : null, hitWords: hitWords, selectMode: sel.on, selected: sel.ids.has(r.id), onSelect: sel.toggle, onLongSelect: sel.can ? (r2) => sel.startWith(r2) : null }))))),
             ce(SelectBar, { sel: sel, list: hasCriteria ? results : recent, actions: selActions }),
             toFolderNode,
             tagOpen && ce(FolderPickDialog, { title: "フォルダを選ぶ", selected: tags, folders: fctx.folders, onApply: (v) => { setTags(v); setTagOpen(false); }, onCancel: () => setTagOpen(false) }));
@@ -28196,6 +28196,30 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
     };
     const card = (p) => ce(GoalRow, { key: p.id, plan: p, onOpen: () => (psel.on ? psel.toggle(p) : onOpenPlan(p)), onPin: onPinPlan, onMore: () => setEdit({ plan: p }), moreEdit: true, pressProps: psel.on ? undefined : press({ plan: p }), hitQ: q.trim() ? q : "", selecting: psel.on, selected: psel.ids.has(p.id), onToggleItem: (id) => onChangePlan(p.id, (pl) => planToggle(pl, id)) });
     const list = tab === "done" ? done : live;
+    const wide = useWideLand(), pc = useTypeColor(PLAN_TYPE);
+    const pickTab = (k) => { setQ(""); setSwDir(""); setTab(k); };
+    const cards = ce("div", { key: tab, className: (wide ? "" : "px-4 pt-1 ft-col ") + "ft-glist ft-seq" + (swDir ? " ft-sw-" + swDir : "") },
+        /* 10.94.0〜 「新しい計画」の札は、計画がひとつも無いときだけ（あれば右下の＋から。持ち主の指示） */
+        tab === "live" && !q.trim() && allGoals.length === 0 ? ce("button", { key: "__add", type: "button", onClick: onAdd, className: "ft-grow-add ft-tap ft-tap-card" }, ce(lucide_react_1.Plus, { size: 18 }), "新しい計画") : null,
+        list.map(card),
+        q.trim() && !list.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "見つかりません")) : null,
+        !q.trim() && tab === "done" && !list.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "達成済みの計画はまだありません")) : null);
+    const extras = ce(react_1.default.Fragment, null,
+        ce(SelectBar, { sel: psel, list, emptyText: "計画を選んでください", delBody: "記録は消えません。" }),
+        ce(PlanMenus, { menu, setMenu, edit, setEdit, del, setDel, onChangePlan, onDeletePlan }));
+    /* 横長（11.6.0〜）：左＝札、右＝キーワード・状態・「新しい計画」。探す・フォルダと同じ分け方（WideSplit） */
+    if (wide)
+        return ce("div", { className: "pad-fab", ...swipeProps },
+            ce(TopChrome, null, ce(ScreenHeader, { title: "計画" })),
+            ce(WideSplit, { side: ce(react_1.default.Fragment, null,
+                    ce(SideSec, { label: "キーワード" }, ce(SideSearch, { value: q, onChange: setQ, placeholder: "計画を検索" })),
+                    ce(SideSec, { label: "状態" }, ce("div", { className: "ft-fside-types" },
+                        ce(SideRow, { icon: ce(lucide_react_1.Target, { size: 16 }), color: pc, label: "進行中", n: nLive, on: tab === "live", onTap: () => pickTab("live") }),
+                        ce(SideRow, { icon: ce(lucide_react_1.Check, { size: 16 }), color: pc, label: "達成済み", n: nDone, on: tab === "done", onTap: () => pickTab("done") })))),
+                foot: psel.on ? null : ce("button", { type: "button", onClick: onAdd, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Plus, { size: 18 }), " 新しい計画") },
+                ce("div", { className: "ft-wfind-top" }, ce(ListHeadRow, psel.on ? { sel: psel, list } : { right: `${list.length}件`, sort: ce(SortToggle, { value: sort, onChange: onSort }) })),
+                cards),
+            extras);
     /* 11.3.0〜 札の下の空いたところを払っても切り替わるよう、受ける面を画面の高さまで伸ばす（ft-swfill。フォルダの画面も同じ） */
     return (ce("div", { className: "pad-fab ft-swfill", ...swipeProps },
         ce(TopChrome, null,
@@ -28204,16 +28228,10 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
             ce("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, ce(KeepRow, { on: psel.on, over: ce(ListHeadRow, { sel: psel, list }) }, ce(PillTabs, { tabs: [
                     { key: "live", label: ce(react_1.default.Fragment, null, ce(lucide_react_1.Target, { size: 16 }), "進行中"), count: nLive },
                     { key: "done", label: ce(react_1.default.Fragment, null, ce(lucide_react_1.Check, { size: 16 }), "達成済み"), count: nDone },
-                ], value: tab, onChange: (k) => { setQ(""); setSwDir(""); setTab(k); }, className: "ft-ctl-tabs" })))),
-        ce("div", { key: tab, className: "px-4 pt-1 ft-col ft-glist ft-seq" + (swDir ? " ft-sw-" + swDir : "") },
-            /* 10.94.0〜 「新しい計画」の札は、計画がひとつも無いときだけ（あれば右下の＋から。持ち主の指示） */
-            tab === "live" && !q.trim() && allGoals.length === 0 ? ce("button", { key: "__add", type: "button", onClick: onAdd, className: "ft-grow-add ft-tap ft-tap-card" }, ce(lucide_react_1.Plus, { size: 18 }), "新しい計画") : null,
-            list.map(card),
-            q.trim() && !list.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "見つかりません")) : null,
-            !q.trim() && tab === "done" && !list.length ? ce("div", { className: "py-14 text-center ft-noresult" }, ce("p", { className: "fs-body text-neutral-400" }, "達成済みの計画はまだありません")) : null),
+                ], value: tab, onChange: pickTab, className: "ft-ctl-tabs" })))),
+        cards,
         psel.on ? ce("div", { style: { height: 72 } }) : null,
-        ce(SelectBar, { sel: psel, list, emptyText: "計画を選んでください", delBody: "記録は消えません。" }),
-        ce(PlanMenus, { menu, setMenu, edit, setEdit, del, setDel, onChangePlan, onDeletePlan })));
+        extras));
 }
 /* 長押しで出す小窓（計画・コレクションの札で共通）。**くり返しの中でフックを呼ばないこと。** 素の handler を返す */
 function usePressMenu(setMenu) {
@@ -28838,10 +28856,7 @@ function FolderTypeRow({ type, n, on, onTap }) {
     const ce = react_1.default.createElement;
     const N = useTypeNames();
     const c = useTypeColor(type || FOLDER_TYPE);
-    return ce("button", { type: "button", onClick: onTap, "aria-pressed": on, className: "ft-fside-t ft-tap" + (on ? " on" : "") },
-        ce("span", { className: "ft-kbadge", style: { width: 28, height: 28, borderRadius: 8, background: mixHex(c.soft, c.line, 0.6), color: c.deep } }, type ? typeIcon(type, 15) : ce(lucide_react_1.Folder, { size: 15 })),
-        ce("span", { className: "flex-1 min-w-0 truncate text-left" }, type ? (N[type] || TYPE_LABELS[type] || type) : "すべて"),
-        ce("b", { className: "tabular-nums" }, n));
+    return ce(SideRow, { icon: type ? typeIcon(type, 15) : ce(lucide_react_1.Folder, { size: 15 }), color: c, label: type ? (N[type] || TYPE_LABELS[type] || type) : "すべて", n, on, onTap });
 }
 function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecord, onEditRecord, onToggleItem, onPin, order, onOrder }) {
     /* このフォルダから外すための選ぶしくみ。
@@ -28890,17 +28905,13 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
             ce(OverlayHeader, { title: folder.name || "（名前なし）", onBack: close, onTitleTap: () => setRenameOpen(true), right: ce("button", { type: "button", onClick: () => setMenuOpen(true), "aria-label": "このフォルダの操作", "aria-haspopup": "dialog", className: "w-11 h-11 flex items-center justify-center rounded-full text-neutral-600 ft-tap ft-tap-icon" },
                     ce(lucide_react_1.Ellipsis, { size: 22 })) }),
             /* 10.76.0〜 縦：いちばん上に探す欄（いつも出す）→ 件数の行 → 札。新しく書くのは右下の＋、いまある記録を入れるのは ••• から。
-               横長（案5）：左に札（1列）、右に案内の列（探す欄・中身の種類と数・いちばん下に「＋ 新しい記録」）。横長では右下の＋は出さない */
-            wide ? ce("div", { className: "flex-1 min-h-0 ft-fwide" },
-                ce("div", { className: "min-w-0 overflow-y-auto px-5 py-4" }, body()),
-                ce("aside", { className: "ft-fside" },
-                    list.length ? searchBox() : null,
-                    list.length ? ce("div", { className: "ft-fside-h" }, "中身") : null,
-                    list.length ? ce("div", { className: "ft-fside-types" },
+               横長：左に札（1列）、右に探す欄・種類と数・いちばん下に「新しい記録」（11.6.0〜 WideSplit）。横長では右下の＋は出さない */
+            wide ? ce(WideSplit, { inset: true, side: list.length ? ce(react_1.default.Fragment, null,
+                    ce(SideSec, { label: "キーワード" }, ce(SideSearch, { value: fq, onChange: setFq, placeholder: "このフォルダの中を探す" })),
+                    ce(SideSec, { label: "種類" }, ce("div", { className: "ft-fside-types" },
                         ce(FolderTypeRow, { type: "", n: list.length, on: !typeOn, onTap: () => setFType("") }),
-                        typeCounts.map(([t, n]) => ce(FolderTypeRow, { key: t, type: t, n, on: typeOn === t, onTap: () => setFType(typeOn === t ? "" : t) }))) : null,
-                    ce("span", { className: "flex-1" }),
-                    sel.on ? null : ce("button", { type: "button", onClick: () => onAddRecord(folder), className: BTN_PRIMARY + " ft-fside-add" }, ce(lucide_react_1.Plus, { size: 20, strokeWidth: 2.4 }), "新しい記録")))
+                        typeCounts.map(([t, n]) => ce(FolderTypeRow, { key: t, type: t, n, on: typeOn === t, onTap: () => setFType(typeOn === t ? "" : t) }))))) : null,
+                foot: sel.on ? null : ce("button", { type: "button", onClick: () => onAddRecord(folder), className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Plus, { size: 18 }), " 新しい記録") }, body())
                 : ce("div", { className: "flex-1 overflow-y-auto px-5 py-4 ft-col ft-colwide pad-fab" },
                     list.length ? ce("div", { className: "ft-fsearch-top" }, searchBox()) : null,
                     body()),
@@ -29034,20 +29045,15 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
             onKind(to);
         },
     } : {};
-    return (react_1.default.createElement("div", { className: "pad-fab ft-swfill", ...swipeProps },
-        react_1.default.createElement(TopChrome, null,
-            react_1.default.createElement(ScreenHeader, { title: "\u30D5\u30A9\u30EB\u30C0" }),
-            react_1.default.createElement(ListSearchBar, { value: q, onChange: setQ, placeholder: kind === "coll" ? "コレクションを検索" : "フォルダを検索", right: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(DensityButton, { value: dens, onChange: setDens }), react_1.default.createElement(SortToggle, { value: sort, onChange: onSort, options: FOLDER_SORT_OPTIONS })) }),
-            /* フォルダとコレクションは別のもの（5.2.0〜）。上のタブで切り替える。右下の＋と、いちばん前の＋の札は、見ているほうを作る */
-            react_1.default.createElement("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, react_1.default.createElement(KeepRow, { on: gsel.on, over: react_1.default.createElement(ListHeadRow, { sel: gsel, list: sorted }) }, react_1.default.createElement(PillTabs, { tabs: [{ key: "folder", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.Folder, { size: 16 }), "フォルダ"), count: folders.length }, { key: "coll", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.ListTodo, { size: 16 }), "コレクション"), count: nColl }], value: kind, onChange: (k) => { setQ(""); if (onKind)
-                    onKind(k); }, className: "ft-ctl-tabs" })))),
-        /* **2列のカード（2.11.25〜）。** 絵を主役にして、文字は下にまとめる。
-           並べ方・大きさは GLOBAL_CSS の .ft-fgrid / .ft-fcard にある。
-           **space-y-* を付けないこと。** グリッドの中では子の上に余白が付いて、段がずれる */
-        react_1.default.createElement("div", { key: kind, className: "px-4 pt-1 ft-col ft-fgrid ft-seq" + (dens ? " dens" + dens : "") + (swDir ? " ft-sw-" + swDir : "") },
+    /* 横長（11.6.0〜）：左＝札、右＝キーワード・種類・「新しいフォルダ」。探す・計画と同じ分け方（WideSplit）。
+       ＋の札（AddTile）は、右の下のボタンと同じ役目なので、横長では何も無いときだけ出す */
+    const wide = useWideLand();
+    const pickKind = (k) => { setQ(""); if (onKind)
+        onKind(k); };
+    const grid = (react_1.default.createElement("div", { key: kind, className: (wide ? "" : "px-4 pt-1 ft-col ") + "ft-fgrid ft-seq" + (dens ? " dens" + dens : "") + (swDir ? " ft-sw-" + swDir : "") },
             sorted.length === 0 && q.trim() !== "" && (react_1.default.createElement("div", { className: "py-14 text-center ft-noresult" },
                 react_1.default.createElement("p", { className: "fs-body text-neutral-400" }, "\u898B\u3064\u304B\u308A\u307E\u305B\u3093"))),
-            q.trim() ? null : react_1.default.createElement(AddTile, { key: "__add", onClick: onAdd, label: kind === "coll" ? "新しいコレクション" : "新しいフォルダ", icon: kind === "coll" ? lucide_react_1.ListTodo : lucide_react_1.Folder }),
+            q.trim() || (wide && sorted.length) ? null : react_1.default.createElement(AddTile, { key: "__add", onClick: onAdd, label: kind === "coll" ? "新しいコレクション" : "新しいフォルダ", icon: kind === "coll" ? lucide_react_1.ListTodo : lucide_react_1.Folder }),
             sorted.map((f) => {
                 if (Array.isArray(f.todo))
                     return react_1.default.createElement(PlanCard, { key: f.id, plan: f, records: records, onOpen: () => (gsel.on ? gsel.toggle(f) : onOpenPlan(f)), onPin: onPinPlan, onMore: () => setPe({ plan: f }), moreEdit: true, pressProps: gsel.on ? undefined : ppress({ plan: f }), selecting: gsel.on, selected: gsel.ids.has(f.id) });
@@ -29070,16 +29076,43 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
                                 n,
                                 "\u4EF6")))));
             }),
-            null),
+            null));
+    const extras = react_1.default.createElement(react_1.default.Fragment, null,
         react_1.default.createElement(PlanMenus, { menu: pm, setMenu: setPm, edit: pe, setEdit: setPe, del: pd, setDel: setPd, onChangePlan: onChangePlan, onDeletePlan: onDeletePlan }),
-        gsel.on ? react_1.default.createElement("div", { style: { height: 72 } }) : null,
         react_1.default.createElement(SelectBar, { sel: gsel, list: sorted, emptyText: kind === "coll" ? "コレクションを選んでください" : "フォルダを選んでください", delBody: kind === "coll" ? "コレクションの中身も消えます。記録は消えません。" : "中の記録は消えません。フォルダだけがなくなります。" }),
         menu && (react_1.default.createElement(TypePickSheet, { title: menu.name || "フォルダ", types: ["__rename", "__delete"], danger: ["__delete"], labels: { __rename: "名前とアイコン", __delete: "このフォルダを削除" }, icons: { __rename: react_1.default.createElement(lucide_react_1.Pencil, { size: 22 }), __delete: react_1.default.createElement(lucide_react_1.Trash2, { size: 22 }) }, onCancel: () => setMenu(null), onPick: (k) => { const f = menu; setMenu(null); if (k === "__rename")
                 setEdit(f);
             else
                 setDel(f); } })),
         edit && (react_1.default.createElement(NameIconSheet, { title: "名前とアイコン", presets: false, initialName: edit.name, initialIcon: edit.icon, placeholder: "\u30B2\u30FC\u30E0\uFF0F\u65C5 \u306A\u3069", fallback: react_1.default.createElement(lucide_react_1.Folder, { size: 26 }), color: fc, onCancel: () => setEdit(null), onSave: (n, ic) => { onChange({ ...edit, name: n, icon: ic }); setEdit(null); } })),
-        del && (react_1.default.createElement(ConfirmDialog, { title: "\u3053\u306E\u30D5\u30A9\u30EB\u30C0\u3092\u524A\u9664\u3057\u307E\u3059\u304B", body: "\u4E2D\u306E\u8A18\u9332\u306F\u6D88\u3048\u307E\u305B\u3093\u3002\u30D5\u30A9\u30EB\u30C0\u3060\u3051\u304C\u306A\u304F\u306A\u308A\u307E\u3059\u3002", confirmLabel: "\u524A\u9664", onCancel: () => setDel(null), onConfirm: () => { const f = del; setDel(null); onDelete(f.id); } }))));
+        del && (react_1.default.createElement(ConfirmDialog, { title: "\u3053\u306E\u30D5\u30A9\u30EB\u30C0\u3092\u524A\u9664\u3057\u307E\u3059\u304B", body: "\u4E2D\u306E\u8A18\u9332\u306F\u6D88\u3048\u307E\u305B\u3093\u3002\u30D5\u30A9\u30EB\u30C0\u3060\u3051\u304C\u306A\u304F\u306A\u308A\u307E\u3059\u3002", confirmLabel: "\u524A\u9664", onCancel: () => setDel(null), onConfirm: () => { const f = del; setDel(null); onDelete(f.id); } })));
+    if (wide) {
+        const ce = react_1.default.createElement, isC = kind === "coll";
+        return ce("div", { className: "pad-fab", ...swipeProps },
+            ce(TopChrome, null, ce(ScreenHeader, { title: "フォルダ" })),
+            ce(WideSplit, { side: ce(react_1.default.Fragment, null,
+                    ce(SideSec, { label: "キーワード" }, ce(SideSearch, { value: q, onChange: setQ, placeholder: isC ? "コレクションを検索" : "フォルダを検索" })),
+                    ce(SideSec, { label: "種類" }, ce("div", { className: "ft-fside-types" },
+                        ce(SideRow, { icon: ce(lucide_react_1.Folder, { size: 16 }), color: fc, label: "フォルダ", n: folders.length, on: !isC, onTap: () => pickKind("folder") }),
+                        ce(SideRow, { icon: ce(lucide_react_1.ListTodo, { size: 16 }), color: fc, label: "コレクション", n: nColl, on: isC, onTap: () => pickKind("coll") })))),
+                foot: gsel.on ? null : ce("button", { type: "button", onClick: onAdd, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Plus, { size: 18 }), isC ? " 新しいコレクション" : " 新しいフォルダ") },
+                ce("div", { className: "ft-wfind-top" }, ce(ListHeadRow, gsel.on ? { sel: gsel, list: sorted } : { right: `${sorted.length}件`, sort: ce(react_1.default.Fragment, null, ce(DensityButton, { value: dens, onChange: setDens }), ce(SortToggle, { value: sort, onChange: onSort, options: FOLDER_SORT_OPTIONS })) })),
+                grid),
+            extras);
+    }
+    return (react_1.default.createElement("div", { className: "pad-fab ft-swfill", ...swipeProps },
+        react_1.default.createElement(TopChrome, null,
+            react_1.default.createElement(ScreenHeader, { title: "\u30D5\u30A9\u30EB\u30C0" }),
+            react_1.default.createElement(ListSearchBar, { value: q, onChange: setQ, placeholder: kind === "coll" ? "コレクションを検索" : "フォルダを検索", right: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(DensityButton, { value: dens, onChange: setDens }), react_1.default.createElement(SortToggle, { value: sort, onChange: onSort, options: FOLDER_SORT_OPTIONS })) }),
+            /* フォルダとコレクションは別のもの（5.2.0〜）。上のタブで切り替える。右下の＋と、いちばん前の＋の札は、見ているほうを作る */
+            react_1.default.createElement("div", { className: "px-4 pb-2 bg-app ft-col ft-ctl" }, react_1.default.createElement(KeepRow, { on: gsel.on, over: react_1.default.createElement(ListHeadRow, { sel: gsel, list: sorted }) }, react_1.default.createElement(PillTabs, { tabs: [{ key: "folder", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.Folder, { size: 16 }), "フォルダ"), count: folders.length }, { key: "coll", label: react_1.default.createElement(react_1.default.Fragment, null, react_1.default.createElement(lucide_react_1.ListTodo, { size: 16 }), "コレクション"), count: nColl }], value: kind, onChange: (k) => { setQ(""); if (onKind)
+                    onKind(k); }, className: "ft-ctl-tabs" })))),
+        /* **2列のカード（2.11.25〜）。** 絵を主役にして、文字は下にまとめる。
+           並べ方・大きさは GLOBAL_CSS の .ft-fgrid / .ft-fcard にある。
+           **space-y-* を付けないこと。** グリッドの中では子の上に余白が付いて、段がずれる */
+        grid,
+        gsel.on ? react_1.default.createElement("div", { style: { height: 72 } }) : null,
+        extras));
 }
 /* ============================================================
    設定（表示設定）
@@ -30937,8 +30970,8 @@ html[data-ft-kb][data-ft-kbfix][data-ft-kbctx="overlay"] .ft-kbbar { display: fl
    左右に負の余白があるもの（あと何日の帯 .ft-cdstrip など）が来ると、その箱を float の下（＝面の高さぶん下）へ押し出した。
    Today の日の表示で、あと何日の札や記録が画面のいちばん下に落ちていた。
    絶対位置の箱は並びに一切かかわらず、送り場の送れる長さにだけ入る（送り場を position:relative にして、その中に置く） */
-.ft-wmain.list,.ft-wside,.ft-wleft,.ft-wscroll,.ft-wfind-r,.ft-wfind-form{position:relative}
-.ft-wmain.list::before,.ft-wside::before,.ft-wleft::before,.ft-wscroll::before,.ft-wfind-r::before,.ft-wfind-form::before{content:"";position:absolute;top:0;left:0;width:1px;height:calc(100% + 1px);pointer-events:none;visibility:hidden}
+.ft-wmain.list,.ft-wside,.ft-wleft,.ft-wscroll,.ft-wfind-main,.ft-wfind-form{position:relative}
+.ft-wmain.list::before,.ft-wside::before,.ft-wleft::before,.ft-wscroll::before,.ft-wfind-main::before,.ft-wfind-form::before{content:"";position:absolute;top:0;left:0;width:1px;height:calc(100% + 1px);pointer-events:none;visibility:hidden}
 /* アイコンと色をえらぶ欄（IconPicker、10.4.0〜）。札は5列。字は札の下に小さく */
 .ft-ipk-h{margin:14px 0 8px;color:var(--tx-3);font-weight:700;font-size:calc(var(--fs-label) * var(--ft-scale))}
 .ft-ipk-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px 6px}
@@ -31633,6 +31666,38 @@ function Masonry({ className = "", cols = 2, gap = 12, children }) {
     return react_1.default.createElement("div", { ref: boxRef, className: className, style: { display: "grid", gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))`, gap, alignItems: "start" } }, colsArr.map((c, i) => react_1.default.createElement("div", { key: i, style: { display: "flex", flexDirection: "column", gap, minWidth: 0 } }, c)));
 }
 /* 記録の札の2段（横長のとき）。段組みではなく Masonry で、すき間をそろえる */
+/* 横長の左右の分け方（11.6.0〜、持ち主の指示）。**左＝中身（ここだけ送れる）、右＝えらぶ所と、いちばん下のボタン。**
+   探す・計画・フォルダ・フォルダの中で同じ部品を使う。右の幅（--split-side）とさかいめの線は Today とも同じ。
+   ・**右と左を入れかえないこと。** 右手でフリック入力をするので、打つ欄・押すものは右に置く
+   ・右の並びはどの画面も「キーワード → 種類・状態 → いちばん下に大きなボタン」。並べ替え・並べる数は、左の中身の右上（Today と同じ）
+   ・左のいちばん上は 40px の1段（件数・並べ替え）。選ぶモードのあいだは、この段が「すべて選択／完了」に変わる
+   ・inset ＝ 重なる画面（フォルダの中）で使うとき */
+function WideSplit({ side, foot, inset, children }) {
+    const ce = react_1.default.createElement;
+    return ce("div", { className: "ft-wfind" + (inset ? " in" : "") },
+        ce("div", { className: "ft-wfind-main" }, children),
+        ce("aside", { className: "ft-wfind-side" }, ce("div", { className: "ft-wfind-form" }, side), foot ? ce("div", { className: "ft-wfind-go" }, foot) : null));
+}
+const SideSec = ({ label, children }) => react_1.default.createElement("div", { className: "ft-wfind-sec" }, react_1.default.createElement("div", { className: "ft-wfind-k" }, label), children);
+/* 右の列の、言葉を打つ欄。onEnter が無い画面（計画・フォルダ）は、打つそばから左がしぼられる */
+function SideSearch({ value, onChange, placeholder, onEnter }) {
+    const ce = react_1.default.createElement;
+    return ce("label", { className: "ft-sidesearch" },
+        ce(lucide_react_1.Search, { size: 18, className: "shrink-0 " + (value ? "text-th-800" : "text-neutral-400") }),
+        ce("input", { type: "search", value, onChange: (e) => onChange(e.target.value), placeholder, "aria-label": placeholder, enterKeyHint: "search", onKeyDown: (e) => { if (e.key === "Enter" && onEnter)
+                onEnter(); }, className: "ft-fsearch-in" }),
+        value ? ce("button", { type: "button", onClick: () => onChange(""), "aria-label": "消す", className: "ft-fsearch-x ft-tap" }, ce(lucide_react_1.X, { size: 13, strokeWidth: 3 })) : null);
+}
+/* 右の列の、1つえらぶ行（種類・状態）。数つき */
+function SideRow({ icon, color: col, label, n, on, onTap }) {
+    /* テーマの色は記録の色より濃いので、同じキーの記録の色に引き直して、しるしの濃さをそろえる（cdColor と同じ） */
+    const color = COLORS.find((x) => x.key === col.key) || col;
+    const ce = react_1.default.createElement;
+    return ce("button", { type: "button", onClick: onTap, "aria-pressed": on, className: "ft-fside-t ft-tap" + (on ? " on" : "") },
+        ce("span", { className: "ft-kbadge", style: { width: 28, height: 28, borderRadius: 8, background: mixHex(color.soft, color.line, 0.6), color: color.deep } }, icon),
+        ce("span", { className: "flex-1 min-w-0 truncate text-left" }, label),
+        ce("b", { className: "tabular-nums" }, n));
+}
 /* 横長の見出しの帯。左：切り替え、まん中：日付など、右：その画面の操作＋雲＋メニュー */
 function WideBar({ left, center, right }) {
     const openMenu = react_1.default.useContext(MenuContext);
@@ -35957,7 +36022,7 @@ function AppMain() {
                                         tab === "note" && react_1.default.createElement(NoteScreen, { records: records, onOpen: (r) => setNoteOpen(r.id), onNew: () => askInk({ ...emptyRecord("memo", todayStr()) }) }),
                                         tab === "plan" && (react_1.default.createElement(PlanScreen, { plans: plans, records: records, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, sort: prefs.sortOrder, onSort: (v) => savePrefs((p) => ({ ...p, sortOrder: v })), onAdd: onFab, onSelecting: setSelecting, resetSig: tabReset.plan || 0 })),
                                         tab === "folder" && (react_1.default.createElement(FolderScreen, { folders: folders, records: records, plans: plans, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, kind: folderKind, onKind: setFolderKind, onAdd: onFab, sort: prefs.folderSortOrder, onSort: (v) => savePrefs((p) => ({ ...p, folderSortOrder: v })), onPin: togglePinFolder, onOpen: (f) => setFolderOpen(f.id), onChange: changeFolder, onDelete: deleteFolder, onSelecting: setSelecting, resetSig: tabReset.folder || 0 }))))),
-                                loaded && !selecting && tab !== "find" && (react_1.default.createElement("button", { type: "button", onClick: onFab, "aria-label": tab === "plan" ? "計画を追加" : tab === "folder" ? (folderKind === "coll" ? "コレクションを追加" : "フォルダを追加") : tab === "note" ? "新しいページ" : "記録する", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center ft-tap ft-fab z-40 card-soft" + (tab === "today" ? " ft-fab-today" : ""), style: { bottom: "calc(var(--ft-nav-h) + 40px)" } }, react_1.default.createElement(lucide_react_1.Plus, { size: 26 }))),
+                                loaded && !selecting && tab !== "find" && (react_1.default.createElement("button", { type: "button", onClick: onFab, "aria-label": tab === "plan" ? "計画を追加" : tab === "folder" ? (folderKind === "coll" ? "コレクションを追加" : "フォルダを追加") : tab === "note" ? "新しいページ" : "記録する", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center ft-tap ft-fab z-40 card-soft" + (tab === "today" ? " ft-fab-today" : tab === "plan" || tab === "folder" ? " ft-fab-nowide" : ""), style: { bottom: "calc(var(--ft-nav-h) + 40px)" } }, react_1.default.createElement(lucide_react_1.Plus, { size: 26 }))),
                                 loaded && react_1.default.createElement(BottomNav, { active: tab, badges: { plan: planBadge }, onChange: (k) => {
                                         if (k === "today")
                                             setTodayReset((n) => n + 1);
