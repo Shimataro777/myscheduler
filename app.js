@@ -21903,7 +21903,7 @@ const KBBAR_H = 56;
         if (e.key !== "Enter" && e.keyCode !== 13)
             return;
         const t = e.target;
-        /* data-ft-enter ＝ やることの行（11.4.0〜）。改行できる欄だが、Enter に役目がある。
+        /* data-ft-enter ＝ やることの行（11.4.0〜）。折り返すために textarea だが、改行は入れず、Enter で次へ進む。
            変換を確定する Enter をここで止めないと、確定しただけで次へ進む。欄からは離れない（data-ft-stay と同じ） */
         const row = !!(t && t.hasAttribute && t.hasAttribute("data-ft-enter"));
         if (!isLineInput(t) && !row)
@@ -24312,38 +24312,36 @@ function ChecklistEditor({ items, onChange, due, onDraft, ph = "\u3084\u308B\u30
        まだ行になっていない字がある。知らせないと、途中保存に入らない・✕で確かめずに消える */
     const draftText = draft.trim();
     (0, react_1.useEffect)(() => { onDraft && onDraft(draftText); }, [draftText]);
-    /* ---- Enter（11.4.0〜、持ち主の指示） ----
-       **1回め＝改行、続けてもう1回＝次のやることへ。** 2回めで、1回めの改行は取りのぞく。
-       「続けて」は、1回めの場所と字の数で見分ける。あいだに字を打った・カーソルを動かしたら、また1回めから。
+    /* ---- Enter（11.5.0〜、持ち主の指示） ----
+       **やることの行に改行は入れない。Enter 1回で次のやることへ。** 長い字は、右はしで折り返して下へ伸びる（TextArea）。
+       **1行の input にしないこと。** 折り返せなくなる
        ・空の「やることを追加」で Enter ＝ 書き終わり。キーボードを閉じる
-       ・空の行で Enter ＝ そのまま次へ
-       ・変換を確定する Enter は、ここまで届かない（data-ft-enter。onKeyDown の imeEnter） */
-    const enterAt = (0, react_1.useRef)(null);
-    const onEnter = (e, key, value, next) => {
-        if (e.key !== "Enter" || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey)
+       ・変換を確定する Enter は、ここまで届かない（data-ft-enter。onKeyDown の imeEnter）
+       ・貼りつけた字に改行があるとき：「やることを追加」では1行＝1件に分ける。書いてある行では、改行を空きにする
+       ・前の版で改行を入れて保存した行は、そのまま見せる・直せる（勝手につなげない） */
+    const onEnter = (e, next) => {
+        if (e.key !== "Enter")
             return;
-        const el = e.target, pos = el.selectionStart, prev = enterAt.current;
-        enterAt.current = null;
-        if (!value.trim()) {
-            e.preventDefault();
-            next("");
-            return;
-        }
-        if (prev && prev.key === key && pos === el.selectionEnd && pos === prev.pos + 1 && value.length === prev.len + 1 && value[pos - 1] === "\n") {
-            e.preventDefault();
-            next(value.slice(0, pos - 1) + value.slice(pos));
-            return;
-        }
-        enterAt.current = { key, pos, len: value.length - (el.selectionEnd - pos) };
+        e.preventDefault();
+        next();
     };
-    const addNext = (v) => { const t = v.trim(); if (!t) {
-        document.activeElement && document.activeElement.blur();
-        return;
-    } onChange([...items, { id: uid(), text: t, done: false }]); setDraft(""); };
-    const moving = (0, react_1.useRef)(false); /* 移る途中の blur で、同じ直しを2度書かない */
-    const rowNext = (i, v) => { if (v !== items[i].text)
-        setText(i, v); const box = boxRef.current; if (!box)
-        return; const rows = box.querySelectorAll("[data-ft-row]"); moving.current = true; ftKb.go(rows[i + 1] || box.querySelector("[data-ft-add]")); moving.current = false; };
+    const addNext = () => { if (draft.trim())
+        add();
+    else if (document.activeElement)
+        document.activeElement.blur(); };
+    const setDraftIn = (v) => {
+        if (!/\n/.test(v)) {
+            setDraft(v);
+            return;
+        }
+        const ls = v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+        if (ls.length)
+            onChange([...items, ...ls.map((x) => ({ id: uid(), text: x, done: false }))]);
+        setDraft("");
+    };
+    const setRowText = (i, v) => setText(i, /\n/.test(v) && !/\n/.test(items[i].text || "") ? v.replace(/\s*\n\s*/g, " ") : v);
+    const rowNext = (i) => { const box = boxRef.current; if (!box)
+        return; const rows = box.querySelectorAll("[data-ft-row]"); ftKb.go(rows[i + 1] || box.querySelector("[data-ft-add]")); };
     /* 1件ふえる・行が伸びると、書く欄が下へずれる。キーボードの裏へ入らないように送る */
     (0, react_1.useEffect)(() => { const a = document.activeElement; if (a && a.hasAttribute("data-ft-enter") && boxRef.current && boxRef.current.contains(a))
         ftKb.reveal(a); }, [items, draft]);
@@ -24356,10 +24354,7 @@ function ChecklistEditor({ items, onChange, due, onDraft, ph = "\u3084\u308B\u30
         items.length > 0 && (react_1.default.createElement("div", { className: "mb-1" }, items.map((it, i) => (react_1.default.createElement("div", { key: it.id, ref: setRow(it.id), style: rowStyle(it.id), className: "flex items-center gap-1 rounded-xl " + (dragId === it.id ? "bg-white" : "") },
             react_1.default.createElement("span", { className: "w-6 shrink-0 flex items-center justify-center" },
                 react_1.default.createElement("span", { className: "w-2 h-2 rounded-full bg-neutral-300" })),
-            react_1.default.createElement(TextArea, { bare: true, value: it.text, onChange: (e) => setText(i, e.target.value), placeholder: ph, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", "data-ft-enter": "", "data-ft-row": "", onKeyDown: (e) => onEnter(e, it.id, it.text || "", (v) => rowNext(i, v)),
-                /* 1回だけ Enter を押して離れたときの、おしりの改行は残さない */
-                onBlur: () => { const v = it.text || ""; if (!moving.current && /\n\s*$/.test(v))
-                    setText(i, v.replace(/\s+$/, "")); } }),
+            react_1.default.createElement(TextArea, { bare: true, value: it.text, onChange: (e) => setRowText(i, e.target.value), placeholder: ph, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", "data-ft-enter": "", "data-ft-row": "", enterKeyHint: "next", onKeyDown: (e) => onEnter(e, () => rowNext(i)) }),
             due ? react_1.default.createElement(DateTap, { value: it.date || "", label: "\u671F\u9650", onChange: (v) => { const next = items.slice(); next[i] = { ...next[i], date: v || "" }; onChange(next); }, className: "ft-stepdue-in ft-tap" + (it.date ? " on" : "") }, it.date ? fmtDateShort(it.date) : react_1.default.createElement(lucide_react_1.CalendarDays, { size: 16 }))
                 : react_1.default.createElement(MinSelect, { value: it.min || 0, onChange: (v) => setMin(i, v), className: "w-[58px]" }),
             react_1.default.createElement("button", { type: "button", onClick: () => setDelIdx(i), "aria-label": "\u524A\u9664", className: "w-9 h-9 shrink-0 flex items-center justify-center rounded-xl text-neutral-300 hover:text-rose-700 ft-tap ft-tap-icon" },
@@ -24369,7 +24364,7 @@ function ChecklistEditor({ items, onChange, due, onDraft, ph = "\u3084\u308B\u30
         react_1.default.createElement("div", { className: "flex items-center gap-1" },
             react_1.default.createElement("span", { className: "w-6 shrink-0 flex items-center justify-center text-neutral-300" },
                 react_1.default.createElement(lucide_react_1.Plus, { size: 15 })),
-            react_1.default.createElement(TextArea, { bare: true, value: draft, onChange: (e) => setDraft(e.target.value), placeholder: addPh, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", "data-ft-enter": "", "data-ft-add": "", onKeyDown: (e) => onEnter(e, "__add", draft, addNext), onBlur: add }),
+            react_1.default.createElement(TextArea, { bare: true, value: draft, onChange: (e) => setDraftIn(e.target.value), placeholder: addPh, minRows: 1, className: "flex-1 min-w-0 py-2 placeholder-neutral-300", "data-ft-enter": "", "data-ft-add": "", enterKeyHint: "next", onKeyDown: (e) => onEnter(e, addNext), onBlur: add }),
             react_1.default.createElement("button", { type: "button", onClick: add, disabled: !draft.trim(), "aria-label": "\u8FFD\u52A0", className: "w-10 h-10 shrink-0 flex items-center justify-center rounded-xl text-th-800 disabled:opacity-25 ft-tap ft-tap-icon" },
                 react_1.default.createElement(lucide_react_1.Check, { size: 18 })))));
 }
