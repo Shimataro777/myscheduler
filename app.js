@@ -17773,24 +17773,25 @@ const typeIcon = (t, size = 18) => react_1.default.cloneElement(TYPE_ICON[t] || 
 /* 色見本。**色の数値を画面の部品に直接書かないこと。**
    ここから引いて style で当てる（テーマを変えたときに取り残しが出ないようにするため） */
 const COLORS = [
-    /* deep ＝ 字やしるしの色／mid ＝ 帯や線／soft ＝ 下じき／line ＝ ふちどり。
+    /* deep ＝ 字やしるしの色／mid ＝ 帯や線／soft ＝ 下じき／line ＝ ふちどり／
+       ink ＝ line の地に置く字（11.5.1〜。12色とも line に対して 4.7 以上、白に対して 5.8 以上。あと何日の札で使う）。
        **どれも濃くしすぎないこと。** 記録がいくつも並ぶので、
        一つひとつが強いと画面ぜんたいが騒がしくなる */
     /* 虹の並び（赤→橙→黄→緑→青→藍→紫）＋ 灰。
        **この順を入れかえないこと。** えらぶ画面でも、この順のまま並べる */
-    { key: "red", label: "あか", deep: "#C9615E", mid: "#E8908D", soft: "#FDF4F3", line: "#F6D8D6" },
-    { key: "orange", label: "だいだい", deep: "#C8783C", mid: "#E8A874", soft: "#FDF6EF", line: "#F5DFC8" },
-    { key: "amber", label: "やまぶき", deep: "#C08F3C", mid: "#E5BE72", soft: "#FDF8EF", line: "#F3E3C4" },
+    { key: "red", label: "あか", deep: "#C9615E", mid: "#E8908D", soft: "#FDF4F3", line: "#F6D8D6", ink: "#A73B38" },
+    { key: "orange", label: "だいだい", deep: "#C8783C", mid: "#E8A874", soft: "#FDF6EF", line: "#F5DFC8", ink: "#8E5428" },
+    { key: "amber", label: "やまぶき", deep: "#C08F3C", mid: "#E5BE72", soft: "#FDF8EF", line: "#F3E3C4", ink: "#7E5E27" },
     /* 10.3.0 で4色足した（わかば・みどり・さくら・くり）。**今ある色のキーと値は変えないこと**（記録が覚えているのはキー） */
-    { key: "lime", label: "わかば", deep: "#7A9A2E", mid: "#B3CC6A", soft: "#F8FBEF", line: "#E3EDC6" },
-    { key: "green", label: "みどり", deep: "#4E9A55", mid: "#86C98C", soft: "#F3FAF3", line: "#D4EDD6" },
-    { key: "teal", label: "あさぎ", deep: "#2E9E80", mid: "#5FCBAE", soft: "#F2FBF8", line: "#CDEDE2" },
-    { key: "sky", label: "そら", deep: "#3E96C8", mid: "#77C0E4", soft: "#F2F9FD", line: "#CDE7F6" },
-    { key: "indigo", label: "あい", deep: "#4F63A8", mid: "#8393CE", soft: "#F4F6FC", line: "#D6DDF2" },
-    { key: "violet", label: "ふじ", deep: "#8A7BC8", mid: "#B3A6E3", soft: "#F7F5FD", line: "#E2DBF7" },
-    { key: "pink", label: "さくら", deep: "#C2668F", mid: "#E79BBE", soft: "#FDF3F7", line: "#F5D6E4" },
-    { key: "brown", label: "くり", deep: "#8C6A4F", mid: "#BFA085", soft: "#F9F5F1", line: "#E8DCD0" },
-    { key: "slate", label: "はいいろ", deep: "#6B7783", mid: "#9CA7B2", soft: "#F7F8FA", line: "#DFE4E9" },
+    { key: "lime", label: "わかば", deep: "#7A9A2E", mid: "#B3CC6A", soft: "#F8FBEF", line: "#E3EDC6", ink: "#576D21" },
+    { key: "green", label: "みどり", deep: "#4E9A55", mid: "#86C98C", soft: "#F3FAF3", line: "#D4EDD6", ink: "#39703E" },
+    { key: "teal", label: "あさぎ", deep: "#2E9E80", mid: "#5FCBAE", soft: "#F2FBF8", line: "#CDEDE2", ink: "#21705B" },
+    { key: "sky", label: "そら", deep: "#3E96C8", mid: "#77C0E4", soft: "#F2F9FD", line: "#CDE7F6", ink: "#28688C" },
+    { key: "indigo", label: "あい", deep: "#4F63A8", mid: "#8393CE", soft: "#F4F6FC", line: "#D6DDF2", ink: "#495C9C" },
+    { key: "violet", label: "ふじ", deep: "#8A7BC8", mid: "#B3A6E3", soft: "#F7F5FD", line: "#E2DBF7", ink: "#634FB6" },
+    { key: "pink", label: "さくら", deep: "#C2668F", mid: "#E79BBE", soft: "#FDF3F7", line: "#F5D6E4", ink: "#9C3E68" },
+    { key: "brown", label: "くり", deep: "#8C6A4F", mid: "#BFA085", soft: "#F9F5F1", line: "#E8DCD0", ink: "#765A43" },
+    { key: "slate", label: "はいいろ", deep: "#6B7783", mid: "#9CA7B2", soft: "#F7F8FA", line: "#DFE4E9", ink: "#5A646E" },
 ];
 const colorOf = (key) => COLORS.find((c) => c.key === key) || COLORS[0];
 const DEFAULT_TYPE_COLOR = {
@@ -31524,6 +31525,12 @@ function NoteScreen({ records, onOpen, onNew }) {
    楽しみの予定（赤み）と、計画の期日（その計画の色）を、近い順に横へ並べる。
    **「楽しみ」「計画」と文字で書かないこと。** 色だけで分ける
    ============================================================ */
+/* あと何日の札の色（11.5.1〜、候補 B を採用）。**予定の札も計画の札も、地は同じ濃さ（line）・枠線は deep・数字と丸は ink。**
+   前は、予定＝line・計画＝soft（ほぼ白）と地が2種類あり、計画の札だけ薄く見えていた。**地の濃さで分けないこと。** 見分けは右上の丸のあるなし。
+   ・おまかせの計画はテーマカラーで来る。テーマの 200 は記録の色の line より濃いので、同じキーの記録の色に引き直してそろえる
+   ・枠線は内側の影で引く。border にすると、札の大きさと、横向きの丸い札の余白が変わる */
+const cdColor = (c) => { const k = COLORS.find((x) => x.key === c.key) || c; return { bg: k.line, edge: k.deep, ink: k.ink || k.deep }; };
+const cdStyle = (c) => { const k = cdColor(c); return { background: k.bg, color: k.ink, boxShadow: "inset 0 0 0 1.5px " + k.edge }; };
 function CountdownStrip({ records, upcoming, onEdit, onOpenPlan, plans }) {
     const planCol = useTypeColor(PLAN_TYPE);
     const kindOf = useKindOf(); // 10.67.0〜 楽しみの札は、その予定の種類の色とアイコン
@@ -31552,9 +31559,9 @@ function CountdownStrip({ records, upcoming, onEdit, onOpenPlan, plans }) {
         return null;
     items.sort((a, b) => a.left - b.left);
     return (react_1.default.createElement("div", null,
-        react_1.default.createElement("div", { className: "ft-cdstrip" }, items.map((it) => (react_1.default.createElement("button", { key: it.key, type: "button", onClick: it.onTap, className: "ft-cd ft-tap" + (it.joy ? " joy" : ""), style: it.joy ? { background: it.kind.col.line, color: it.kind.col.deep } : { background: it.color.soft, color: it.color.deep } },
-            /* 楽しみ（10.67.0〜）：右上に種類のアイコンの丸。計画の札（淡い地）と形で見分ける */
-            it.joy ? react_1.default.createElement("span", { className: "ft-cd-stamp", style: { background: it.kind.col.deep } }, react_1.default.createElement(KindIcon, { icon: it.kind.icon, size: 14, color: "#FFFFFF", strokeWidth: 2.2 })) : null,
+        react_1.default.createElement("div", { className: "ft-cdstrip" }, items.map((it) => (react_1.default.createElement("button", { key: it.key, type: "button", onClick: it.onTap, className: "ft-cd ft-tap" + (it.joy ? " joy" : ""), style: cdStyle(it.joy ? it.kind.col : it.color) },
+            /* 楽しみ（10.67.0〜）：右上に種類のアイコンの丸。計画の札（丸なし）と形で見分ける */
+            it.joy ? react_1.default.createElement("span", { className: "ft-cd-stamp", style: { background: cdColor(it.kind.col).ink } }, react_1.default.createElement(KindIcon, { icon: it.kind.icon, size: 14, color: "#FFFFFF", strokeWidth: 2.2 })) : null,
             react_1.default.createElement("span", { className: "ft-cd-n tabular-nums" }, it.left === 0 ? "今日" : react_1.default.createElement(react_1.default.Fragment, null, it.left, react_1.default.createElement("small", null, "日"))),
             react_1.default.createElement("span", { className: "ft-cd-t" }, it.title)))))));
 }
