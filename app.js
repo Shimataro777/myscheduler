@@ -24989,8 +24989,7 @@ function KindsSheet({ kinds: initial, onCancel, onDone }) {
                     ce("button", { type: "button", disabled: arrange, onClick: () => setEdit({ ...k }), className: "ft-krow-b ft-tap ft-tap-card", "aria-label": k.name + "を直す" },
                         ce(KindBadge, { kind: k, size: 32, icon: 18 }),
                         ce("span", { className: "ft-krow-n" },
-                            ce("b", null, k.name),
-                            k.fixed ? ce("small", null, "消せません（ふだんの予定）") : null),
+                            ce("b", null, k.name)),
                         !arrange && recs.length ? ce("span", { className: "ft-krow-c tabular-nums" }, count(k) + "件") : null,
                         !arrange ? ce(lucide_react_1.ChevronRight, { size: 17, className: "text-neutral-400 shrink-0" }) : null),
                     !k.fixed ? ce("button", { type: "button", onClick: () => setAsk(k), "aria-label": "「" + k.name + "」を削除", className: "ft-rdel ft-tap" }, ce(lucide_react_1.Trash2, { size: 17 }))
@@ -26872,15 +26871,14 @@ function OrderButton({ value, onChange, options, onDark, title, className }) {
                 onChange(v); } }));
 }
 /* 表示設定の行（11.3.0〜）。右に今の並び順、押すと画面と同じ紙 */
-function OrderValueRow({ label, sub, value, options, onChange, last, title }) {
+function OrderValueRow({ label, value, options, onChange, last, title }) {
     const ce = react_1.default.createElement;
     const [open, setOpen] = (0, react_1.useState)(false);
     const cur = ordIn(value, options);
     return ce(react_1.default.Fragment, null,
         ce("button", { type: "button", onClick: () => setOpen(true), className: "w-full flex items-center gap-2 px-4 py-2 min-h-[58px] text-left ft-tap ft-tap-card " + (last ? "" : "border-b border-neutral-200") },
             ce("span", { className: "flex-1 min-w-0" },
-                ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, label),
-                sub ? ce("span", { className: "block fs-caption text-neutral-500 truncate" }, sub) : null),
+                ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, label)),
             ce("span", { className: "fs-body text-neutral-700 shrink-0" }, ordLabel(cur)),
             ce(lucide_react_1.ChevronRight, { size: 18, className: "text-neutral-400 shrink-0" })),
         open && ce(OrderPickSheet, { value: cur, options, title: title || label + "の並び順", onCancel: () => setOpen(false), onPick: (v) => { setOpen(false); if (v !== cur)
@@ -26891,7 +26889,7 @@ function OrderValueRow({ label, sub, value, options, onChange, last, title }) {
    各画面の並び順の釦（OrderToggle）は、その画面のぶんだけを変える。表示設定の「並び順 → 記録」の紙でもまとめて変えられる */
 const REC_ORDER_SCREENS = [
     { key: "today", label: "Today" },
-    { key: "day", label: "日の記録", sub: "週・月から開く日" },
+    { key: "day", label: "日の記録" },
     { key: "find", label: "探す" },
     { key: "folder", label: "フォルダの中" },
     { key: "plan", label: "計画・コレクションの中" },
@@ -29149,12 +29147,12 @@ function ColorDots({ list }) {
     const ce = react_1.default.createElement;
     return ce("span", { className: "ft-clr-dots", "aria-hidden": "true" }, list.map((c, i) => ce("span", { key: i, style: { background: c } })));
 }
-function ColorGroupRow({ label, sub, dots, onOpen, last }) {
+/* **行の名前の下に、補足の小さな字を置かないこと（11.6.2、持ち主の指示）。** 並び順の行（OrderValueRow）・紙の中の行も同じ */
+function ColorGroupRow({ label, dots, onOpen, last }) {
     const ce = react_1.default.createElement;
     return ce("button", { type: "button", onClick: onOpen, className: "w-full flex items-center gap-2 px-4 py-2 min-h-[58px] text-left ft-tap ft-tap-card " + (last ? "" : "border-b border-neutral-200") },
         ce("span", { className: "flex-1 min-w-0" },
-            ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, label),
-            sub && ce("span", { className: "block fs-caption text-neutral-500 truncate" }, sub)),
+            ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, label)),
         ce(ColorDots, { list: dots }),
         ce(lucide_react_1.ChevronRight, { size: 18, className: "text-neutral-400 shrink-0" }));
 }
@@ -29174,17 +29172,6 @@ function ColorSample({ kind, k, fg, bg, soft }) {
     }
 }
 /* 記録の色の紙（10.2.0〜 1枚にまとめた）。記録・スケジュール・予定のしるし。draft は表示設定の下書き */
-/* 表示設定の「並び順 → 記録」の行の小さな字。全部同じなら「すべて 時間順」、ちがえば「更新順：探す・フォルダの中」 */
-/* 11.3.0〜 向きも入れた字（ordLabel）でまとめる。いちばん多い並びは字だけ、ほかは「並び：画面」 */
-function recOrderSummary(prefs) {
-    const g = new Map();
-    REC_ORDER_SCREENS.forEach((s) => { const l = ordLabel(recOrderOf(prefs, s.key)); if (!g.has(l))
-        g.set(l, []); g.get(l).push(s.label); });
-    const groups = [...g.entries()].sort((a, b) => b[1].length - a[1].length);
-    if (groups.length === 1)
-        return "すべて " + groups[0][0];
-    return [groups[0][0], ...groups.slice(1).map(([l, ss]) => l + "：" + ss.join("・"))].join(" ／ ");
-}
 /* 画面ごとの記録の並び順をえらぶ紙（10.91.0〜）。1行＝1画面、右で 時間／更新 */
 function RecOrderSheet({ draft, onCancel, onDone }) {
     const ce = react_1.default.createElement;
@@ -29192,8 +29179,7 @@ function RecOrderSheet({ draft, onCancel, onDone }) {
     return ce(SheetDialog, { title: "記録の並び順", confirmLabel: "決定", onCancel, onConfirm: () => onDone(d) },
         ce("div", { className: "rounded-2xl bg-white border border-neutral-200 overflow-hidden" }, REC_ORDER_SCREENS.map((s, i) => ce("div", { key: s.key, className: "flex items-center gap-2 px-4 py-2 min-h-[58px] " + (i === REC_ORDER_SCREENS.length - 1 ? "" : "border-b border-neutral-200") },
             ce("span", { className: "flex-1 min-w-0" },
-                ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, s.label),
-                s.sub ? ce("span", { className: "block fs-caption text-neutral-500 truncate" }, s.sub) : null),
+                ce("span", { className: "block fs-subhead text-neutral-900 truncate" }, s.label)),
             ce(OrderValueInline, { value: d[s.key], title: s.label + "の並び順", onChange: (v) => setD((x) => ({ ...x, [s.key]: v })) })))),
         null /* 10.98.0〜 使い方の一言はやめた */);
 }
@@ -29342,9 +29328,9 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
                 react_1.default.createElement(RowCard, { className: "mb-5" },
                     react_1.default.createElement(SheetRow, { label: "テーマカラー" },
                         react_1.default.createElement(ColorSelect, { value: draft.theme, title: "テーマカラー", theme: true, options: THEMES.map((th) => ({ key: th.key, label: th.label, mid: th.swatch, deep: th.vars[800], soft: th.vars[50] })), onChange: (v) => set({ theme: v }) })),
-                    react_1.default.createElement(ColorGroupRow, { label: "記録の色", sub: "記録・期限切れ", dots: [...COLORED_TYPES.map((t) => colorOf(draft.typeColor[t] || DEFAULT_TYPE_COLOR[t]).mid), ...ACCENTS.map((a) => accentOf(draft, a.key).fg)], onOpen: () => setColorSheet(true) }),
+                    react_1.default.createElement(ColorGroupRow, { label: "記録の色", dots: [...COLORED_TYPES.map((t) => colorOf(draft.typeColor[t] || DEFAULT_TYPE_COLOR[t]).mid), ...ACCENTS.map((a) => accentOf(draft, a.key).fg)], onOpen: () => setColorSheet(true) }),
                     /* 予定の種類（10.67.0〜）。名前・アイコン・色の組。紙の中で作る・直す・消す・並べ替える */
-                    react_1.default.createElement(ColorGroupRow, { label: "予定の種類", sub: schedKindsOf(draft).map((k) => k.name).join("・"), dots: schedKindsOf(draft).map((k) => colorOf(k.color).mid), onOpen: () => setKindsSheet(true), last: true })),
+                    react_1.default.createElement(ColorGroupRow, { label: "予定の種類", dots: schedKindsOf(draft).map((k) => colorOf(k.color).mid), onOpen: () => setKindsSheet(true), last: true })),
                 react_1.default.createElement("p", { className: "head-bar fs-label font-bold text-neutral-500 mb-2" }, "表示"),
                 react_1.default.createElement(RowCard, { className: "mb-5" },
                     react_1.default.createElement(SheetRow, { label: "文字の大きさ" },
@@ -29366,7 +29352,7 @@ function SettingsScreen({ prefs, onSave, onClose, zIndex }) {
                 react_1.default.createElement(RowCard, { className: "mb-5" },
                     /* 記録は画面ごと（10.91.0〜）。色と同じく1行にまとめ、押すと紙（RecOrderSheet）で画面ごとにえらぶ。
                        **画面の数だけ行をここに並べないこと。** 表示設定が縦に長くなる */
-                    react_1.default.createElement(ColorGroupRow, { label: "記録", sub: recOrderSummary(draft), dots: [], onOpen: () => setOrderSheet(true) }),
+                    react_1.default.createElement(ColorGroupRow, { label: "記録", dots: [], onOpen: () => setOrderSheet(true) }),
                     /* 11.3.0〜 計画・フォルダも、画面の上の釦と同じ紙（OrderPickSheet）で、向きまでえらぶ */
                     react_1.default.createElement(OrderValueRow, { label: "計画", value: draft.sortOrder || "name", options: SORT_NAME_OPTIONS, onChange: (v) => set({ sortOrder: v }) }),
                     react_1.default.createElement(OrderValueRow, { label: "フォルダ", last: true, value: draft.folderSortOrder || "name", options: FOLDER_SORT_OPTIONS, onChange: (v) => set({ folderSortOrder: v }) }))),
