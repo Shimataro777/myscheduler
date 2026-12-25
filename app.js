@@ -31525,12 +31525,15 @@ function NoteScreen({ records, onOpen, onNew }) {
    楽しみの予定（赤み）と、計画の期日（その計画の色）を、近い順に横へ並べる。
    **「楽しみ」「計画」と文字で書かないこと。** 色だけで分ける
    ============================================================ */
-/* あと何日の札の色（11.5.1〜、候補 B を採用）。**予定の札も計画の札も、地は同じ濃さ（line）・枠線は deep・数字と丸は ink。**
-   前は、予定＝line・計画＝soft（ほぼ白）と地が2種類あり、計画の札だけ薄く見えていた。**地の濃さで分けないこと。** 見分けは右上の丸のあるなし。
+/* あと何日の札の色（11.5.2〜）。**予定の札も計画の札も、同じ濃さの地・細い淡い枠線・少し沈めた数字。**
+   11.5.1 で「どの色でも同じ濃さ＋枠線」にしたが、枠線（deep）・数字と丸（ink）がどれも濃く、ここだけ色がきついと言われて弱めた。
+   ・地＝soft と line の中間／枠線＝line と mid の中間（1px）／数字＝deep と ink の中間／丸＝白地に数字と同じ色のアイコン
+   ・**濃い塗りの丸・deep の枠線に戻さないこと。** 下の記録の札（白地・うすい線・淡いしるし）から浮く
+   ・**地の濃さで予定と計画を分けないこと**（11.5.0 までの形。計画の札だけ薄く見えた）。見分けは右上の丸のあるなし
    ・おまかせの計画はテーマカラーで来る。テーマの 200 は記録の色の line より濃いので、同じキーの記録の色に引き直してそろえる
    ・枠線は内側の影で引く。border にすると、札の大きさと、横向きの丸い札の余白が変わる */
-const cdColor = (c) => { const k = COLORS.find((x) => x.key === c.key) || c; return { bg: k.line, edge: k.deep, ink: k.ink || k.deep }; };
-const cdStyle = (c) => { const k = cdColor(c); return { background: k.bg, color: k.ink, boxShadow: "inset 0 0 0 1.5px " + k.edge }; };
+const cdColor = (c) => { const k = COLORS.find((x) => x.key === c.key) || c; return { bg: mixHex(k.soft, k.line, 0.5), edge: mixHex(k.line, k.mid, 0.5), ink: mixHex(k.deep, k.ink || k.deep, 0.6) }; };
+const cdStyle = (c) => { const k = cdColor(c); return { background: k.bg, color: k.ink, boxShadow: "inset 0 0 0 1px " + k.edge }; };
 function CountdownStrip({ records, upcoming, onEdit, onOpenPlan, plans }) {
     const planCol = useTypeColor(PLAN_TYPE);
     const kindOf = useKindOf(); // 10.67.0〜 楽しみの札は、その予定の種類の色とアイコン
@@ -31561,7 +31564,7 @@ function CountdownStrip({ records, upcoming, onEdit, onOpenPlan, plans }) {
     return (react_1.default.createElement("div", null,
         react_1.default.createElement("div", { className: "ft-cdstrip" }, items.map((it) => (react_1.default.createElement("button", { key: it.key, type: "button", onClick: it.onTap, className: "ft-cd ft-tap" + (it.joy ? " joy" : ""), style: cdStyle(it.joy ? it.kind.col : it.color) },
             /* 楽しみ（10.67.0〜）：右上に種類のアイコンの丸。計画の札（丸なし）と形で見分ける */
-            it.joy ? react_1.default.createElement("span", { className: "ft-cd-stamp", style: { background: cdColor(it.kind.col).ink } }, react_1.default.createElement(KindIcon, { icon: it.kind.icon, size: 14, color: "#FFFFFF", strokeWidth: 2.2 })) : null,
+            it.joy ? react_1.default.createElement("span", { className: "ft-cd-stamp", style: { background: "#FFFFFF" } }, react_1.default.createElement(KindIcon, { icon: it.kind.icon, size: 14, color: cdColor(it.kind.col).ink, strokeWidth: 2.2 })) : null,
             react_1.default.createElement("span", { className: "ft-cd-n tabular-nums" }, it.left === 0 ? "今日" : react_1.default.createElement(react_1.default.Fragment, null, it.left, react_1.default.createElement("small", null, "日"))),
             react_1.default.createElement("span", { className: "ft-cd-t" }, it.title)))))));
 }
