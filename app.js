@@ -22245,6 +22245,10 @@ function useEdgeSwipeBack(onBack, canClose) {
    ============================================================ */
 let smoothTopCancel = null;
 /* 横長の探す・計画・フォルダで、送れるのはページではなく左の中身（WideSplit。11.6.0〜） */
+/* 下（左）のタブで画面を替えた印（11.7.0〜）。横長では、上の帯・さかいめ・下のボタンは動かさず、中身だけを短くうすく出す
+   （GLOBAL_CSS ではなく app.css の html[data-ft-tabsw]）。日付を送ったときなどには付けない */
+let tabSwTimer = 0;
+const markTabSwitch = () => { const h = document.documentElement; h.setAttribute("data-ft-tabsw", ""); clearTimeout(tabSwTimer); tabSwTimer = setTimeout(() => h.removeAttribute("data-ft-tabsw"), 260); };
 const wideMain = () => document.querySelector(".ft-wfind:not(.in) > .ft-wfind-main");
 function smoothScrollToTop() {
     const wm = wideMain();
@@ -26961,7 +26965,7 @@ function SpanCycleIcon({ size = 21 }) {
         react_1.default.createElement("path", { d: "M4 12a8 8 0 0 0 13.3 6" }),
         react_1.default.createElement("path", { d: "M13.1 20.1l4.6-2.3-2.3-4.6" })));
 }
-function TodayScreen({ records, onEdit, onToggleItem, onOpenDay, plans, onOpenPlan, onAddScoped, onDeleteMany, onPin, onSelecting, onViewDate, onSwapScoped, order, onOrder, onOpenBackup, onSaveRecord, onNewInk, resetSig = 0 }) {
+function TodayScreen({ onAdd, records, onEdit, onToggleItem, onOpenDay, plans, onOpenPlan, onAddScoped, onDeleteMany, onPin, onSelecting, onViewDate, onSwapScoped, order, onOrder, onOpenBackup, onSaveRecord, onNewInk, resetSig = 0 }) {
     const [span, setSpan] = (0, react_1.useState)("day");
     const wideLand = useWideLand();
     const [date, setDate] = (0, react_1.useState)(todayStr());
@@ -27209,7 +27213,9 @@ function TodayScreen({ records, onEdit, onToggleItem, onOpenDay, plans, onOpenPl
         const main = span === "day" ? ce("div", { className: "ft-wmain list" }, ce("div", { className: "ft-daytools" }, dayTools), strip ? ce("div", { className: "-mx-1" }, strip) : null, dayMain)
             : ce("div", { className: "ft-wmain" }, span === "week" ? weekMain : monthMain);
         const side = span === "day" && inkOn ? ce("div", { className: "ft-wside ink" }, ce(DayInkPanel, { date: date, records: records, onSave: onSaveRecord, onEdit: onEdit }))
-            : ce("div", { className: "ft-wside" }, span === "day" ? notes(["week", "month"]) : span === "week" ? ce(react_1.default.Fragment, null, dayBox, notes(["week", "month"])) : ce(react_1.default.Fragment, null, dayBox, notes(["month", "week"])));
+            : ce("aside", { className: "ft-wfind-side" }, ce("div", { className: "ft-wside ft-wfind-form" }, span === "day" ? notes(["week", "month"]) : span === "week" ? ce(react_1.default.Fragment, null, dayBox, notes(["week", "month"])) : ce(react_1.default.Fragment, null, dayBox, notes(["month", "week"]))),
+                /* 右下の＋の代わり（11.7.0〜）。探す・計画・フォルダと同じ場所・同じ形の大きなボタン */
+                sel.on ? null : ce("div", { className: "ft-wfind-go" }, ce("button", { type: "button", onClick: onAdd, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Plus, { size: 18 }), " 新しい記録")));
         return ce("div", { className: "ft-wtoday" }, bar,
             ce("div", { ref: areaRef, className: "ft-wbody" }, ce("div", { key: span + "|" + date, className: "ft-wsplit" }, main, side)),
             sheets);
@@ -27569,11 +27575,12 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
         const recent = !hasCriteria ? records.slice().sort((x, y) => String(y.updatedAt || y.createdAt || "").localeCompare(String(x.updatedAt || x.createdAt || ""))).slice(0, 12) : [];
         const sec = (label, child) => ce(SideSec, { label }, child);
         const folderNames = tags.map((id) => fctx.folders.find((f) => f.id === id)).filter(Boolean);
+        const typeColors = (react_1.default.useContext(PrefsContext) || DEFAULT_PREFS).typeColor || {};
         return ce("div", { className: "pad-fab" },
             ce(TopChrome, null, ce(ScreenHeader, { title: "探す" })),
             ce(WideSplit, { side: ce(react_1.default.Fragment, null,
                         sec("キーワード", ce(SideSearch, { value: q, onChange: setQ, placeholder: "言葉で探す", onEnter: search })),
-                        sec("種類", ce(react_1.default.Fragment, null, ce("div", { className: "flex flex-wrap gap-1.5" }, TYPES.map((t) => ce(FilterPill, { key: t, on: types.includes(t), onClick: () => toggleType(t) }, typeIcon(t, 14), " ", N[t] || TYPE_LABELS[t])), ce(FilterPill, { on: types.includes(INK_TYPE), onClick: () => toggleType(INK_TYPE) }, ce(lucide_react_1.Pencil, { size: 14 }), " 手書き")), ce(KindFilterRow, { types: types, onToggleType: toggleType }))),
+                        sec("種類", ce(react_1.default.Fragment, null, ce("div", { className: "ft-fside-types two" }, TYPES.map((t) => ce(SideRow, { key: t, icon: typeIcon(t, 15), color: colorOf(t === "schedule" ? (schedKinds[0] || {}).color || "sky" : typeColors[t] || DEFAULT_TYPE_COLOR[t] || "sky"), label: N[t] || TYPE_LABELS[t], on: types.includes(t), onTap: () => toggleType(t) })), ce(SideRow, { icon: ce(lucide_react_1.Pencil, { size: 15 }), color: colorOf("slate"), label: "手書き", on: types.includes(INK_TYPE), onTap: () => toggleType(INK_TYPE) })), ce(KindFilterRow, { types: types, onToggleType: toggleType }))),
                         sec("フォルダ", ce("div", { className: "flex flex-wrap gap-1.5" },
                             folderNames.map((f) => ce("button", { key: f.id, type: "button", onClick: () => setTags(tags.filter((x) => x !== f.id)), className: "ft-wfind-chip ft-tap" }, ce(lucide_react_1.Folder, { size: 13 }), f.name || "（名前なし）", ce(lucide_react_1.X, { size: 13 }))),
                             ce("button", { type: "button", onClick: () => setTagOpen(true), className: "ft-wfind-add ft-tap" }, ce(lucide_react_1.Plus, { size: 14 }), folderNames.length ? "追加" : "フォルダを選ぶ"))),
@@ -29048,7 +29055,7 @@ function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange,
     const wide = useWideLand();
     const pickKind = (k) => { setQ(""); if (onKind)
         onKind(k); };
-    const grid = (react_1.default.createElement("div", { key: kind, className: (wide ? "" : "px-4 pt-1 ft-col ") + "ft-fgrid ft-seq" + (dens ? " dens" + dens : "") + (swDir ? " ft-sw-" + swDir : "") },
+    const grid = (react_1.default.createElement("div", { key: kind, className: (wide ? "" : "px-4 pt-1 ft-col ") + "ft-fgrid ft-seq" + (dens ? " dens" + dens : wide ? " rows" : "") + (swDir ? " ft-sw-" + swDir : "") },
             sorted.length === 0 && q.trim() !== "" && (react_1.default.createElement("div", { className: "py-14 text-center ft-noresult" },
                 react_1.default.createElement("p", { className: "fs-body text-neutral-400" }, "\u898B\u3064\u304B\u308A\u307E\u305B\u3093"))),
             q.trim() || (wide && sorted.length) ? null : react_1.default.createElement(AddTile, { key: "__add", onClick: onAdd, label: kind === "coll" ? "新しいコレクション" : "新しいフォルダ", icon: kind === "coll" ? lucide_react_1.ListTodo : lucide_react_1.Folder }),
@@ -31682,7 +31689,7 @@ function SideRow({ icon, color: col, label, n, on, onTap }) {
     return ce("button", { type: "button", onClick: onTap, "aria-pressed": on, className: "ft-fside-t ft-tap" + (on ? " on" : "") },
         ce("span", { className: "ft-kbadge", style: { width: 28, height: 28, borderRadius: 8, background: mixHex(color.soft, color.line, 0.6), color: color.deep } }, icon),
         ce("span", { className: "flex-1 min-w-0 truncate text-left" }, label),
-        ce("b", { className: "tabular-nums" }, n));
+        n == null ? null : ce("b", { className: "tabular-nums" }, n));
 }
 /* 横長の見出しの帯。左：切り替え、まん中：日付など、右：その画面の操作＋雲＋メニュー */
 function WideBar({ left, center, right }) {
@@ -32934,6 +32941,11 @@ function PeriodNotes({ date, scopes, records, onEdit, onToggleItem, onPin, onAdd
         const l2 = scope === "week" ? fmtDateShort(key) : `${Number(key.slice(5, 7))}月`;
         if (!list.length && !wide)
             return null;
+        /* 横長（11.7.0〜）：右の列は、探す・計画・フォルダと同じ「見出し（SideSec）＋中身」。左の細い列（今週／12/20）は使わない */
+        if (wide)
+            return ce("section", { key: scope, className: "ft-wnotes", "aria-label": label }, ce(SideSec, { label: ce(react_1.default.Fragment, null, l1, ce("span", { className: "tabular-nums" }, l2)) },
+                list.length ? list.map((r) => ce(RecordRow, { key: r.id + (r.__repeat ? "-rep" : ""), r: r, repeated: r.__repeat, leadText: ["", ""], lineUp: false, lineDown: false, onEdit: onEdit, onToggleItem: onToggleItem, onPin: onPin }))
+                    : ce("p", { className: "ft-wnotes-0" }, "まだありません")));
         /* 10.72.0〜 日の記録との境目に細い線を1本（字は置かない。何の記録かは左の列の「今週」「今月」）。持ち主「線で区切られていたほうが分かりやすい」 */
         return ce("section", { key: scope, className: "ft-period ft-pnotes", "aria-label": label },
             ce("div", { className: "ft-pnotes-sep", "aria-hidden": "true" }),
@@ -36003,12 +36015,12 @@ function AppMain() {
                                 !loaded ? (react_1.default.createElement(LoadingBlock, { label: "\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u3059" })) : (react_1.default.createElement("div", { key: tab, className: "ft-page" },
                                     react_1.default.createElement("div", { className: "ft-col" },
                                         tab === "today" && (react_1.default.createElement(react_1.default.Fragment, null,
-                                            react_1.default.createElement(TodayScreen, { records: records, plans: plans, onOpenBackup: () => setBackupOpen(true), order: recOrderOf(prefs, "today"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "today", v)), onEdit: openEdit, onToggleItem: toggleItem, onOpenDay: (d) => setDayOpen(d), onOpenPlan: (p) => setPlanOpen(p.id), onAddScoped: addScoped, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, onViewDate: setViewDate, onSwapScoped: swapScoped, onSaveRecord: saveRecord, onNewInk: () => askInk({ ...emptyRecord("memo", viewDate || todayStr()) }), resetSig: todayReset }))),
+                                            react_1.default.createElement(TodayScreen, { onAdd: onFab, records: records, plans: plans, onOpenBackup: () => setBackupOpen(true), order: recOrderOf(prefs, "today"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "today", v)), onEdit: openEdit, onToggleItem: toggleItem, onOpenDay: (d) => setDayOpen(d), onOpenPlan: (p) => setPlanOpen(p.id), onAddScoped: addScoped, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, onViewDate: setViewDate, onSwapScoped: swapScoped, onSaveRecord: saveRecord, onNewInk: () => askInk({ ...emptyRecord("memo", viewDate || todayStr()) }), resetSig: todayReset }))),
                                         tab === "find" && (react_1.default.createElement(FindScreen, { records: records, order: recOrderOf(prefs, "find"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "find", v)), onEdit: openEdit, onToggleItem: toggleItem, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, resetSig: tabReset.find || 0 })),
                                         tab === "note" && react_1.default.createElement(NoteScreen, { records: records, onOpen: (r) => setNoteOpen(r.id), onNew: () => askInk({ ...emptyRecord("memo", todayStr()) }) }),
                                         tab === "plan" && (react_1.default.createElement(PlanScreen, { plans: plans, records: records, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, sort: prefs.sortOrder, onSort: (v) => savePrefs((p) => ({ ...p, sortOrder: v })), onAdd: onFab, onSelecting: setSelecting, resetSig: tabReset.plan || 0 })),
                                         tab === "folder" && (react_1.default.createElement(FolderScreen, { folders: folders, records: records, plans: plans, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, kind: folderKind, onKind: setFolderKind, onAdd: onFab, sort: prefs.folderSortOrder, onSort: (v) => savePrefs((p) => ({ ...p, folderSortOrder: v })), onPin: togglePinFolder, onOpen: (f) => setFolderOpen(f.id), onChange: changeFolder, onDelete: deleteFolder, onSelecting: setSelecting, resetSig: tabReset.folder || 0 }))))),
-                                loaded && !selecting && tab !== "find" && (react_1.default.createElement("button", { type: "button", onClick: onFab, "aria-label": tab === "plan" ? "計画を追加" : tab === "folder" ? (folderKind === "coll" ? "コレクションを追加" : "フォルダを追加") : tab === "note" ? "新しいページ" : "記録する", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center ft-tap ft-fab z-40 card-soft" + (tab === "today" ? " ft-fab-today" : tab === "plan" || tab === "folder" ? " ft-fab-nowide" : ""), style: { bottom: "calc(var(--ft-nav-h) + 40px)" } }, react_1.default.createElement(lucide_react_1.Plus, { size: 26 }))),
+                                loaded && !selecting && tab !== "find" && (react_1.default.createElement("button", { type: "button", onClick: onFab, "aria-label": tab === "plan" ? "計画を追加" : tab === "folder" ? (folderKind === "coll" ? "コレクションを追加" : "フォルダを追加") : tab === "note" ? "新しいページ" : "記録する", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center ft-tap ft-fab z-40 card-soft" + (tab === "today" ? " ft-fab-today ft-fab-nowide" : tab === "plan" || tab === "folder" ? " ft-fab-nowide" : ""), style: { bottom: "calc(var(--ft-nav-h) + 40px)" } }, react_1.default.createElement(lucide_react_1.Plus, { size: 26 }))),
                                 loaded && react_1.default.createElement(BottomNav, { active: tab, badges: { plan: planBadge }, onChange: (k) => {
                                         if (k === "today")
                                             setTodayReset((n) => n + 1);
@@ -36018,6 +36030,8 @@ function AppMain() {
                                         /* ほかのタブへ移るときは、戻りかけの動きを止める */
                                         else if (smoothTopCancel)
                                             smoothTopCancel();
+                                        if (k !== tab)
+                                            markTabSwitch();
                                         setTab(k);
                                     } }),
                                 react_1.default.createElement(SideMenu, { onClose: closeMenu, items: menuItems, 

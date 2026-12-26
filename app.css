@@ -1231,6 +1231,9 @@ button.ft-wb-bar{pointer-events:auto}
 .ft-pfin{margin-top:12px}
 .ft-ptask-main > .ft-atext{flex:none}
 
+/* 0 から始めないこと。一瞬まっ白に抜けて、ちらついて見える */
+@keyframes ft-tabin{from{opacity:.4}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){html[data-ft-tabsw] .ft-root *{animation:none !important}}
 /* ===== 11.6.0 横長：左＝中身、右＝えらぶ所（探す・計画・フォルダ・フォルダの中。部品は WideSplit） =====
    右の幅・さかいめの線は Today の右の列（.ft-wtoday .ft-wside）と同じにすること */
 .ft-wfind{position:fixed;top:var(--ft-chrome-h, 72px);bottom:0;left:var(--ft-rail, 0px);right:0;display:grid;grid-template-columns:minmax(0,1fr) var(--split-side);grid-template-rows:minmax(0,1fr);background:#fff;z-index:1}
@@ -1258,10 +1261,59 @@ button.ft-wb-bar{pointer-events:auto}
 .ft-wfind .ft-fgrid.dens2{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 @media (min-width:820px) and (orientation:landscape){
   .ft-fab-nowide{display:none !important}
-  /* Today の右の列にも、同じさかいめの線。上下の余白（14px）のぶんも線がとどくように、わくを広げて中で空ける */
-  .ft-wtoday .ft-wsplit{margin:-14px 0;height:calc(100% + 28px)}
-  .ft-wtoday .ft-wmain,.ft-wtoday .ft-wside.ink{margin:14px 0}
-  .ft-wtoday .ft-wside:not(.ink){border-left:1px solid #E5EAEE;padding-top:14px}
+  /* ----- 11.7.0 4つの画面（Today・探す・計画・フォルダ）の見た目をそろえる -----
+     上の帯の高さと線・まん中の字・左の1段め・右の見出し・いちばん下のボタンが、どの画面でも同じ場所に来る。
+     **どれか1つの画面だけ、余白や色を変えないこと。** 切り替えたときに、がたっと動いて見える */
+  .ft-root .ft-wtoday > .ft-wbar{border-bottom:2px solid var(--th-200)}
+  .ft-root .ft-topchrome .ft-htitle h1{font-size:20px;line-height:1.3;color:var(--th-900);letter-spacing:-.01em}
+  .ft-wtoday .ft-wbody{padding:0}
+  .ft-wtoday .ft-wsplit{gap:0;grid-template-rows:minmax(0,1fr)}
+  .ft-wtoday .ft-wmain{padding-top:16px;padding-bottom:14px}
+  .ft-wtoday .ft-wmain.list{padding:16px 20px 32px}
+  .ft-wtoday .ft-wmain .ft-daytools{min-height:40px;margin-bottom:8px}
+  .ft-wtoday .ft-wmain .ft-daytools > button{height:40px}
+  .ft-wtoday .ft-wside.ink{margin:16px 0 14px}
+  .ft-root .ft-wside.ft-wfind-form{padding:16px 20px 12px}
+  @media (max-height:520px){.ft-root .ft-wside.ft-wfind-form{padding:8px 20px 4px}}
+  .ft-wfind-main{padding-bottom:32px}
+  /* 週・月の記録：左の細い列を出さず、しるしと札だけ */
+  .ft-wnotes .ft-wfind-k{gap:8px}
+  .ft-wnotes .ft-wfind-k > span{font-weight:400}
+  .ft-wnotes:first-child .ft-wfind-k{background:none}
+  .ft-wnotes:not(:first-child) .ft-wfind-sec:first-child .ft-wfind-k{background:linear-gradient(#DDE3E8,#DDE3E8) 0 0/100% 1px no-repeat}
+  .ft-root .ft-wnotes .ft-rr{grid-template-columns:var(--rr-rail) minmax(0,1fr);padding-left:0;padding-right:0}
+  .ft-root .ft-wnotes .ft-rr > .ft-rr-lead{display:none}
+  .ft-wnotes-0{display:flex;align-items:center;min-height:48px;padding:0 14px;border:1px dashed #DCE1E5;border-radius:12px;color:var(--tx-5);font-size:calc(var(--fs-body-sm) * var(--ft-scale))}
+  /* 計画・フォルダの札：記録の札と同じふち・同じ角・同じ字の大きさ。右上にピンと鉛筆を横に並べる（記録の札と同じ並び・灰色の丸なし） */
+  .ft-root .ft-wfind .ft-glist,.ft-root .ft-wfind .ft-fgrid.rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  .ft-root .ft-wfind .ft-grow,.ft-root .ft-wfind .ft-fgrid.rows .ft-fcard{position:relative;min-height:80px;padding:11px 12px;border-radius:16px;border-color:#E8E8E8;--cb:34px;--ci:18px;--chit:40px}
+  .ft-root .ft-wfind .ft-grow-top{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-height:56px;padding-left:68px}
+  .ft-root .ft-wfind .ft-grow-ic{position:absolute;left:0;top:calc(50% - 28px);border-radius:12px}
+  .ft-root .ft-wfind .ft-grow-tt{flex:none;width:100%;gap:1px;padding-right:66px}
+  .ft-root .ft-wfind .ft-grow-name,.ft-root .ft-wfind .ft-fgrid.rows .ft-fname{font-size:calc(var(--fs-subhead) * var(--ft-scale));line-height:1.35;-webkit-line-clamp:2}
+  .ft-root .ft-wfind .ft-grow-name{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+  .ft-root .ft-wfind .ft-grow-left,.ft-root .ft-wfind .ft-grow-left.done{flex-direction:row;align-items:baseline;gap:1px}
+  .ft-root .ft-wfind .ft-grow-left b,.ft-root .ft-wfind .ft-grow-left b.w,.ft-root .ft-wfind .ft-grow-left small{font-size:calc(var(--fs-label) * var(--ft-scale));font-weight:700;line-height:1.5}
+  .ft-root .ft-wfind .ft-grow-top{position:static}
+  .ft-root .ft-wfind .ft-grow-ic{left:12px;top:11px}
+  .ft-root .ft-wfind .ft-grow-top > .ft-cardbtn{position:absolute;top:6px;right:40px;margin:0}
+  .ft-root .ft-wfind .ft-grow .ft-grow-foot .ft-grow-more{position:absolute;top:6px;right:6px;margin:0}
+  .ft-root .ft-wfind .ft-grow-foot.only{display:contents}
+  .ft-root .ft-wfind .ft-grow-foot{margin-top:10px}
+  .ft-root .ft-wfind .ft-fgrid.rows .ft-fcard{flex-direction:row;align-items:center;gap:12px}
+  .ft-root .ft-wfind .ft-fgrid.rows .ft-fthumb{position:static;flex:none;width:56px;height:56px;aspect-ratio:auto;border-radius:12px}
+  .ft-root .ft-wfind .ft-fgrid.rows .ft-fthumb > svg{width:28px;height:28px}
+  .ft-root .ft-wfind .ft-fgrid.rows .ft-fbody{flex:1;position:static;padding:0 66px 0 0}
+  .ft-root .ft-wfind .ft-fgrid.rows .ft-fmeta{margin-top:1px}
+  .ft-root .ft-wfind .ft-fgrid.rows .ft-fpin{position:absolute;top:6px;right:40px}
+  .ft-root .ft-wfind .ft-fgrid.rows .ft-fpin > button{box-shadow:none}
+  .ft-root .ft-wfind .ft-fgrid.rows .ft-fbody > .ft-fmore{position:absolute;top:6px;right:6px}
+  .ft-root .ft-wfind .ft-grow button.ft-cardbtn[aria-pressed="false"],.ft-root .ft-wfind .ft-fgrid.rows button.ft-cardbtn[aria-pressed="false"],.ft-root .ft-wfind .ft-grow .ft-more,.ft-root .ft-wfind .ft-fgrid.rows .ft-more{background:transparent !important;color:#8A8A90 !important}
+  .ft-root .ft-wfind .ft-addtile .ft-addtile-ic i{display:none}
+  .ft-wfind .ft-fgrid.dens1{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .ft-wfind .ft-fgrid.dens2{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  /* 切り替えたとき：わくは動かさず、中身だけ短くうすく出す */
+  html[data-ft-tabsw] .ft-root:not(.ft-still) .ft-wmain,html[data-ft-tabsw] .ft-root:not(.ft-still) .ft-wfind-main,html[data-ft-tabsw] .ft-root:not(.ft-still) .ft-wfind-form,html[data-ft-tabsw] .ft-root:not(.ft-still) .ft-htitle,html[data-ft-tabsw] .ft-root:not(.ft-still) .ft-wbar-mid{animation:ft-tabin 180ms ease-out both}
 }
 
 /* ===== 4.1.0 横長：左右の列の上をそろえる（Today の日・週・月、計画、探す） =====
@@ -2013,6 +2065,10 @@ body{overflow-x:clip}
 .ft-fsearch-x{flex:none;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:#FFFFFF}
 .ft-fsearch-x svg{background:#BFC5CC;border-radius:999px;padding:3px;width:20px;height:20px;box-sizing:border-box}
 .ft-fside-types{display:flex;flex-direction:column;gap:2px}
+/* 探すの種類：2つずつ並べる（11.7.0〜）。せまい右の列（iPhone 横）では1つずつ */
+.ft-fside-types.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.ft-fside-types.two .ft-fside-t{padding:0 8px;gap:8px}
+@media (max-height:520px){.ft-fside-types.two{grid-template-columns:minmax(0,1fr)}}
 .ft-fside-t{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:12px;font-size:calc(var(--fs-body) * var(--ft-scale));color:var(--tx-1)}
 .ft-fside-t b{font-size:calc(var(--fs-body-sm) * var(--ft-scale));color:var(--tx-3)}
 .ft-fside-t.on{background:var(--th-50,#E8F7FF);color:var(--th-900,#085A86);font-weight:700}
