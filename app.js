@@ -23826,6 +23826,9 @@ function SideMenu({ onClose, items, footer }) {
 function useToast() {
     const [msg, setMsg] = (0, react_1.useState)(null);
     const timer = (0, react_1.useRef)(null);
+    /* 出した知らせの番号（11.8.0〜）。「画面が変わったら前の知らせを消す」が、その画面を閉じるのと同時に出した知らせ
+       （「記録しました」「削除しました」）まで消さないように見分ける（useClearToastOnMove） */
+    const seq = (0, react_1.useRef)(0);
     (0, react_1.useEffect)(() => () => clearTimeout(timer.current), []);
     /* 2.4秒は長すぎる。次の画面へ移ったあとまで残って、そこの内容と重なる */
     const tell = (0, react_1.useCallback)((text, ms = 1700) => {
@@ -23838,10 +23841,21 @@ function useToast() {
             setMsg(null);
             return;
         }
+        seq.current += 1;
         setMsg(text);
         timer.current = setTimeout(() => setMsg(null), ms);
     }, []);
-    return [msg, tell];
+    return [msg, tell, seq];
+}
+/* 画面が変わったら、**前の画面で出した**知らせを消す（11.8.0〜）。
+   保存・削除は「入力画面を閉じる」と「知らせる」を同時に行う。11.7.0 までは閉じたことで画面が変わったと見て、
+   出したばかりの「記録しました」を1こまで消していた（どの画面から書いても、知らせが見えなかった）。
+   **番号を見ずに tell("") だけに戻さないこと** */
+function useClearToastOnMove(tell, seq, deps) {
+    const seen = (0, react_1.useRef)(0);
+    (0, react_1.useEffect)(() => { if (seq.current === seen.current)
+        tell(""); }, deps); // eslint-disable-line
+    (0, react_1.useEffect)(() => { seen.current = seq.current; });
 }
 function Toast({ msg }) {
     if (!msg)
@@ -23851,7 +23865,7 @@ function Toast({ msg }) {
        同じ箱にある -translate-x-1/2 が動いているあいだ消えてしまい、
        現れた瞬間はずれた位置に出て、動き終わったところで中央へ「動いてしまう」。
        中央寄せは外の箱、pop の動きは中の箱、と役目を分けておく */
-    return (react_1.default.createElement("div", { className: "fixed left-1/2 -translate-x-1/2 pointer-events-none", style: { bottom: "calc(var(--ft-nav-h) + 56px)", zIndex: 2147483250 } },
+    return (react_1.default.createElement("div", { className: "fixed left-1/2 -translate-x-1/2 pointer-events-none", style: { bottom: "calc(var(--ft-nav-h) + 56px)", zIndex: 2147483250, width: "max-content", maxWidth: "86vw" /* 無いと画面の半分の幅で折り返す（left: 50% のため） */ } },
         react_1.default.createElement("div", { className: "anim-pop" },
             react_1.default.createElement("div", { className: "bg-neutral-900 text-white fs-body-sm font-bold px-4 py-2.5 rounded-full shadow-xl max-w-[86vw] text-center" }, msg))));
 }
@@ -24317,6 +24331,10 @@ function ChecklistEditor({ items, onChange, due, onDraft, ph = "\u3084\u308B\u30
             return;
         onChange([...items, { id: uid(), text: t, done: false }]);
         setDraft("");
+        /* 行になった字は、もう「書きかけ」ではない。**その場で知らせること（11.8.0〜）。** iPad・パソコンはボタンを押すと先に欄から離れて
+           行になるので、知らせが遅れると途中保存に同じ字が2件入った */
+        if (onDraft)
+            onDraft("");
     };
     /* 「やることを追加」に書きかけの字を、入力画面へ知らせる（11.4.1〜）。iPhone はボタンを押しても欄から離れないので、
        まだ行になっていない字がある。知らせないと、途中保存に入らない・✕で確かめずに消える */
@@ -24615,25 +24633,11 @@ function WhenCollapse({ summary, open, onToggle, children, rec, onChange }) {
                 rec && onChange ? react_1.default.createElement(ScopePick, { rec: rec, onChange: onChange }) : null,
                 scoped ? null : children))));
 }
-/* ============================================================
-   RecordForm ＝ 記録を書く画面
-   **項目名も使い方の説明も置かないこと。**
-   何を書く欄かは、欄の中の薄い字だけで分かるようにしてある。
-   ============================================================ */
-function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTag, plans, onAutoDraft }) {
-    const slotColor = useSchedColor();
-    const [rec, setRec] = (0, react_1.useState)(() => migrateRecord(initial) || emptyRecord("memo"));
-    const [confirmDel, setConfirmDel] = (0, react_1.useState)(false);
+/* 書く画面の「書きかえの覚え」（11.8.0〜 記録の入力画面と計画のリストの画面で同じもの）。
+   中身・元に戻す・やり直す・書きかえたか。**画面ごとに作り分けないこと** */
+function useFormRec(init) {
+    const [rec, setRec] = (0, react_1.useState)(init);
     const [dirty, setDirty] = (0, react_1.useState)(false);
-    const [err, setErr] = (0, react_1.useState)(null);
-    /* 「終日・開始・終了・繰り返し」（メモは「終日・日付」）の折りたたみ。
-       **既定は閉（false）。** 開いたときに書きかけていた内容がある可能性は低く、
-       むしろタイトル・本文までの距離をいつも短くしておきたい */
-    const [whenOpen, setWhenOpen] = (0, react_1.useState)(false);
-    const N = useTypeNames();
-    const color = useTypeColor(rec.type);
-    const boxRef = useFirstCursor();
-    const [draftText, setDraftText] = (0, react_1.useState)("");
     /* アンドゥ・リドゥ：直前の書きかえを丸ごと覚えておき、戻す／やり直すだけの単純な形にする。
        **rec 全体を積むこと。** 項目ごとに差分を持たせると、あとで一致しないおそれがある */
     const undoStack = (0, react_1.useRef)([]);
@@ -24670,6 +24674,84 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
     };
     const canUndo = undoStack.current.length > 0;
     const canRedo = redoStack.current.length > 0;
+    return { rec, set, dirty, setDirty, undo, redo, canUndo, canRedo };
+}
+/* 途中保存を押したあと、少しのあいだ「保存済み」に変わる */
+function useJustSaved() {
+    const [justSaved, setJustSaved] = (0, react_1.useState)(false);
+    const timer = (0, react_1.useRef)(null);
+    (0, react_1.useEffect)(() => () => clearTimeout(timer.current), []);
+    return [justSaved, () => { setJustSaved(true); clearTimeout(timer.current); timer.current = setTimeout(() => setJustSaved(false), 1600); }];
+}
+/* 書く画面の自動下書き。入力が止まって 0.8 秒後と、アプリが背面に回ったとき。
+   ・write(後ろへ回るときか) … 書きかけを置く。doneRef が立ったら（保存した・閉じた）書かない
+   **入れた覚えは必ず外すこと。** 外し忘れると、画面を閉じたあとも仕掛けが残り、消したはずの下書きが書き戻される */
+function useAutoDraft(rec, dirty, doneRef, write) {
+    const fn = (0, react_1.useRef)(write);
+    fn.current = write;
+    const on = !!write;
+    (0, react_1.useEffect)(() => {
+        if (!dirty || !on)
+            return undefined;
+        const t = setTimeout(() => { if (!doneRef.current)
+            fn.current(false); }, 800);
+        return () => clearTimeout(t);
+    }, [rec, dirty, on]); // eslint-disable-line
+    (0, react_1.useEffect)(() => {
+        if (!on)
+            return undefined;
+        const flush = () => { if (!doneRef.current)
+            fn.current(true); };
+        const onVis = () => { if (document.visibilityState === "hidden")
+            flush(); };
+        document.addEventListener("visibilitychange", onVis);
+        window.addEventListener("pagehide", flush);
+        return () => {
+            document.removeEventListener("visibilitychange", onVis);
+            window.removeEventListener("pagehide", flush);
+        };
+    }, [on]); // eslint-disable-line
+}
+/* 書く画面のいちばん上の段（✕・種類・元に戻す・やり直す・途中保存）。記録の入力画面と計画のリストの画面で同じもの */
+function FormHead({ type, color, form, onCancel, onInterim, canInterim, justSaved }) {
+    const N = useTypeNames();
+    return (react_1.default.createElement("div", { className: "px-3 pb-2 flex items-center gap-1 shrink-0", style: SAFE_TOP(18) },
+                react_1.default.createElement(TapButton, { onClick: onCancel, "aria-label": "\u30AD\u30E3\u30F3\u30BB\u30EB", className: "min-w-[52px] min-h-[46px] flex items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 shrink-0" },
+                    react_1.default.createElement(lucide_react_1.X, { size: 28 })),
+                react_1.default.createElement("span", { className: "flex-1 min-w-0 flex items-center justify-center gap-1.5" },
+                    react_1.default.createElement("span", { style: { color: color.deep } }, typeIcon(type, 17)),
+                    react_1.default.createElement("span", { className: "fs-subhead font-bold text-neutral-700 truncate" }, N[type] || TYPE_LABELS[type])),
+                react_1.default.createElement("span", { className: "flex items-center shrink-0" },
+                    react_1.default.createElement("button", { type: "button", onClick: form.undo, disabled: !form.canUndo, "aria-label": "\u5143\u306B\u623B\u3059", className: "w-10 h-10 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + (form.canUndo ? "text-neutral-500 hover:bg-neutral-100" : "text-neutral-300") },
+                        react_1.default.createElement(lucide_react_1.Undo2, { size: 20 })),
+                    react_1.default.createElement("button", { type: "button", onClick: form.redo, disabled: !form.canRedo, "aria-label": "\u3084\u308A\u76F4\u3059", className: "w-10 h-10 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + (form.canRedo ? "text-neutral-500 hover:bg-neutral-100" : "text-neutral-300") },
+                        react_1.default.createElement(lucide_react_1.Redo2, { size: 20 }))),
+                /* 途中保存（右上）。保存して、画面は閉じない。下の「保存」は保存して閉じる。
+                   絵は「保存する」→「保存できた」（SaveArrowIcon / SaveCheckIcon）。
+                   **星の印のボタンは廃止した（2.17.0〜）。ここはその場所** */
+                react_1.default.createElement("button", { type: "button", onClick: onInterim, disabled: !canInterim, "aria-label": "\u9014\u4E2D\u4FDD\u5B58", className: "min-h-[46px] px-2.5 flex items-center justify-center gap-1 rounded-full ft-tap ft-tap-icon shrink-0 " + (justSaved ? "" : "hover:bg-neutral-100"), style: { color: justSaved ? "#15803D" : "var(--th-800)", opacity: canInterim ? 1 : 0.35 } },
+                    justSaved ? react_1.default.createElement(SaveCheckIcon, { size: 18 }) : react_1.default.createElement(SaveArrowIcon, { size: 18 }),
+                    react_1.default.createElement("span", { className: "fs-label font-bold whitespace-nowrap" }, justSaved ? "\u4FDD\u5B58\u6E08\u307F" : "\u9014\u4E2D\u4FDD\u5B58"))));
+}
+/* ============================================================
+   RecordForm ＝ 記録を書く画面
+   **項目名も使い方の説明も置かないこと。**
+   何を書く欄かは、欄の中の薄い字だけで分かるようにしてある。
+   ============================================================ */
+function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTag, plans, onAutoDraft }) {
+    const slotColor = useSchedColor();
+    const form = useFormRec(() => migrateRecord(initial) || emptyRecord("memo"));
+    const { rec, set, dirty, setDirty } = form;
+    const [confirmDel, setConfirmDel] = (0, react_1.useState)(false);
+    const [err, setErr] = (0, react_1.useState)(null);
+    /* 「終日・開始・終了・繰り返し」（メモは「終日・日付」）の折りたたみ。
+       **既定は閉（false）。** 開いたときに書きかけていた内容がある可能性は低く、
+       むしろタイトル・本文までの距離をいつも短くしておきたい */
+    const [whenOpen, setWhenOpen] = (0, react_1.useState)(false);
+    const N = useTypeNames();
+    const color = useTypeColor(rec.type);
+    const boxRef = useFirstCursor();
+    const [draftText, setDraftText] = (0, react_1.useState)("");
     /* 自動下書き：入力が止まって0.8秒後と、アプリが背面に回ったとき。
        **保存し終えたあとは書かないこと。**（doneRef）
        書いてしまうと、保存ずみの記録が「書きかけ」として残り、
@@ -24683,29 +24765,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
     const draftRef = (0, react_1.useRef)("");
     draftRef.current = draftText;
     const doneRef = (0, react_1.useRef)(false);
-    (0, react_1.useEffect)(() => {
-        if (!dirty || !onAutoDraft)
-            return undefined;
-        const t = setTimeout(() => { if (!doneRef.current)
-            onAutoDraft(recRef.current); }, 800);
-        return () => clearTimeout(t);
-    }, [rec, dirty, onAutoDraft]);
-    (0, react_1.useEffect)(() => {
-        if (!onAutoDraft)
-            return undefined;
-        /* **入れた覚えは必ず外すこと。** 外し忘れると、画面を閉じたあとも
-           この仕掛けが残り、消したはずの下書きが書き戻される */
-        const flush = () => { if (!doneRef.current)
-            onAutoDraft(withDraft()); };
-        const onVis = () => { if (document.visibilityState === "hidden")
-            flush(); };
-        document.addEventListener("visibilitychange", onVis);
-        window.addEventListener("pagehide", flush);
-        return () => {
-            document.removeEventListener("visibilitychange", onVis);
-            window.removeEventListener("pagehide", flush);
-        };
-    }, [onAutoDraft]);
+    useAutoDraft(rec, dirty, doneRef, onAutoDraft ? (hiding) => onAutoDraft(hiding ? withDraft() : recRef.current) : null);
     /* 画面が下へ閉じる動き（2.17.0〜）。thunk（あとで実行する関数）を渡すと、動きが終わってから実行する。
        ・保存して閉じる：保存はすぐ済ませ、閉じる部分だけを動きのあとへ回す（saveRecord の animateClose）
        ・保存せずに閉じる：動きのあとで onCancel */
@@ -24723,9 +24783,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
          このあと書き足すと set() が dirty を立て直し、閉じるとき確かめが出る
        ・押したことは、ボタンの絵が「保存する」→「保存できた」に変わって伝える
        ・**setEditing を呼ばないこと**（saveRecord の keepOpen は呼ばない作り）。入力欄が作り直される */
-    const [justSaved, setJustSaved] = (0, react_1.useState)(false);
-    const savedTimer = (0, react_1.useRef)(null);
-    (0, react_1.useEffect)(() => () => clearTimeout(savedTimer.current), []);
+    const [justSaved, showSaved] = useJustSaved();
     const interimSave = async () => {
         if (closing)
             return;
@@ -24737,9 +24795,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
             return;
         }
         setDirty(false);
-        setJustSaved(true);
-        clearTimeout(savedTimer.current);
-        savedTimer.current = setTimeout(() => setJustSaved(false), 1600);
+        showSaved();
     };
     /* 書きかけのまま閉じようとしたら、いちど確かめる。
        **黙って閉じないこと。** 書いたものが消えたように見える */
@@ -24772,23 +24828,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
     };
     return (react_1.default.createElement(OverlayScreen, { from: "bottom", zIndex: 60, closing: closing },
         react_1.default.createElement("div", { className: "absolute inset-0 bg-white flex flex-col" },
-            react_1.default.createElement("div", { className: "px-3 pb-2 flex items-center gap-1 shrink-0", style: SAFE_TOP(18) },
-                react_1.default.createElement(TapButton, { onClick: cancel, "aria-label": "\u30AD\u30E3\u30F3\u30BB\u30EB", className: "min-w-[52px] min-h-[46px] flex items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 shrink-0" },
-                    react_1.default.createElement(lucide_react_1.X, { size: 28 })),
-                react_1.default.createElement("span", { className: "flex-1 min-w-0 flex items-center justify-center gap-1.5" },
-                    react_1.default.createElement("span", { style: { color: color.deep } }, typeIcon(rec.type, 17)),
-                    react_1.default.createElement("span", { className: "fs-subhead font-bold text-neutral-700 truncate" }, N[rec.type] || TYPE_LABELS[rec.type])),
-                react_1.default.createElement("span", { className: "flex items-center shrink-0" },
-                    react_1.default.createElement("button", { type: "button", onClick: undo, disabled: !canUndo, "aria-label": "\u5143\u306B\u623B\u3059", className: "w-10 h-10 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + (canUndo ? "text-neutral-500 hover:bg-neutral-100" : "text-neutral-300") },
-                        react_1.default.createElement(lucide_react_1.Undo2, { size: 20 })),
-                    react_1.default.createElement("button", { type: "button", onClick: redo, disabled: !canRedo, "aria-label": "\u3084\u308A\u76F4\u3059", className: "w-10 h-10 flex items-center justify-center rounded-full ft-tap ft-tap-icon " + (canRedo ? "text-neutral-500 hover:bg-neutral-100" : "text-neutral-300") },
-                        react_1.default.createElement(lucide_react_1.Redo2, { size: 20 }))),
-                /* 途中保存（右上）。保存して、画面は閉じない。下の「保存」は保存して閉じる。
-                   絵は「保存する」→「保存できた」（SaveArrowIcon / SaveCheckIcon）。
-                   **星の印のボタンは廃止した（2.17.0〜）。ここはその場所** */
-                react_1.default.createElement("button", { type: "button", onClick: interimSave, disabled: !(canSave || draftText) || closing, "aria-label": "\u9014\u4E2D\u4FDD\u5B58", className: "min-h-[46px] px-2.5 flex items-center justify-center gap-1 rounded-full ft-tap ft-tap-icon shrink-0 " + (justSaved ? "" : "hover:bg-neutral-100"), style: { color: justSaved ? "#15803D" : "var(--th-800)", opacity: canSave || draftText ? 1 : 0.35 } },
-                    justSaved ? react_1.default.createElement(SaveCheckIcon, { size: 18 }) : react_1.default.createElement(SaveArrowIcon, { size: 18 }),
-                    react_1.default.createElement("span", { className: "fs-label font-bold whitespace-nowrap" }, justSaved ? "\u4FDD\u5B58\u6E08\u307F" : "\u9014\u4E2D\u4FDD\u5B58"))),
+            react_1.default.createElement(FormHead, { type: rec.type, color: color, form: form, onCancel: cancel, onInterim: interimSave, canInterim: !!(canSave || draftText) && !closing, justSaved: justSaved }),
             react_1.default.createElement("div", { ref: boxRef, className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
                 err && react_1.default.createElement("p", { className: "fs-body-sm font-bold text-rose-700 mb-3" }, err),
                 (rec.type === "schedule" || rec.type === "checklist") && (react_1.default.createElement("input", { value: rec.title, onChange: (e) => set({ title: e.target.value }), placeholder: "タイトル", "data-ft-first": "", ...titleEnter(rec.type === "checklist" && !(rec.items || []).length, boxRef), className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } })),
@@ -24873,7 +24913,7 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                     react_1.default.createElement(lucide_react_1.Check, { size: 17 }),
                     " \u4FDD\u5B58")),
             confirmLeave && (react_1.default.createElement(ConfirmDialog, { title: "\u4FDD\u5B58\u305B\u305A\u306B\u9589\u3058\u307E\u3059\u304B", body: "\u66F8\u3044\u305F\u5185\u5BB9\u306F\u6B8B\u308A\u307E\u305B\u3093\u3002", danger: false, confirmLabel: "\u9589\u3058\u308B", onCancel: () => setConfirmLeave(false), onConfirm: () => { setConfirmLeave(false); leave(); } })),
-            confirmDel && (rec.repeat && rec.repeat.freq !== "none" ? (react_1.default.createElement(TypePickSheet, { title: "\u3069\u3053\u307E\u3067\u524A\u9664\u3057\u307E\u3059\u304B", types: ["__from", "__all"], labels: { __from: "この日より先を削除", __all: "すべて削除（過去のぶんも）" }, icons: { __from: react_1.default.createElement(lucide_react_1.CalendarClock, { size: 22 }), __all: react_1.default.createElement(lucide_react_1.Trash2, { size: 22 }) }, onCancel: () => setConfirmDel(false), onPick: (k) => {
+            confirmDel && (rec.repeat && rec.repeat.freq !== "none" ? (react_1.default.createElement(TypePickSheet, { title: "\u3069\u3053\u307E\u3067\u524A\u9664\u3057\u307E\u3059\u304B", types: ["__from", "__all"], labels: { __from: rec.__fromList ? "今日より先を削除" : "この日より先を削除", __all: "すべて削除（過去のぶんも）" }, icons: { __from: react_1.default.createElement(lucide_react_1.CalendarClock, { size: 22 }), __all: react_1.default.createElement(lucide_react_1.Trash2, { size: 22 }) }, onCancel: () => setConfirmDel(false), onPick: (k) => {
                     setConfirmDel(false);
                     /* **消す・止める前に doneRef を立てること（2.11.11〜）。**
                        立てないと、消したあとに自動下書きが書き戻され、
@@ -24885,7 +24925,8 @@ function RecordForm({ initial, onSave, onCancel, onDelete, knownTags, onCreateTa
                     }
                     /* いま見ている日の前日で、繰り返しを止める。
                        もとの日付そのものを見ていたなら、まるごと消す */
-                    const onDate = rec.__onDate || rec.date;
+                    /* 一覧から開いた（__fromList）ときは今日（週・月の記録は、今週・今月） */
+                    const onDate = rec.__fromList ? (rec.scope === "week" ? weekKeyOf(todayStr()) : rec.scope === "month" ? monthKeyOf(todayStr()) : todayStr()) : rec.__onDate || rec.date;
                     const stop = addDays(onDate, -1);
                     if (stop < rec.date) {
                         onDelete();
@@ -25223,7 +25264,7 @@ function timeLabel(r) {
     if (r.scope === "stock")
         return "";
     if (!r.time)
-        return r.type === "memo" ? "" : "終日";
+        return r.type === "schedule" ? "終日" : ""; /* リストに「終日」は書かない（11.8.0〜。Today の日の一覧と同じ） */
     if ((r.type === "schedule" || r.type === "checklist") && r.endTime)
         return `${r.time}–${r.endTime}`;
     return r.time;
@@ -25472,6 +25513,13 @@ function QuotedBySheet({ id, onClose }) {
 }
 /* 長押しで選ぶ形に入った時刻（直後の click を捨てるため） */
 const LONG_SELECT_AT = { t: 0 };
+/* 週・月の記録の左の列の字（11.8.0〜 1か所に）。今年でないときは年を付ける（「25/3/2」「25/3月」） */
+function periodLead(scope, key) {
+    const t = todayStr();
+    const now = (scope === "week" ? weekKeyOf(t) : monthKeyOf(t)) === key;
+    const yr = now || key.slice(0, 4) === t.slice(0, 4) ? "" : key.slice(2, 4) + "/";
+    return scope === "week" ? [now ? "今週" : "週", yr + fmtDateShort(key)] : [now ? "今月" : "月", yr + Number(key.slice(5, 7)) + "月"];
+}
 function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable = true, selected, onSelect, onLongSelect, lineUp, lineDown, onPin, showDate, hits, hitWords, hideFolder, timeCol, leadText }) {
     const N = useTypeNames();
     /* 予定は、えらんだ「わく」の色を使う（無ければ表示設定の色）。
@@ -25587,13 +25635,16 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
        ・題名・場所・本文は「…」で切らない。ボタンは右上に浮かせ、題名はその下へまわり込む
        ============================================================ */
     /* leadText：左の列に出す字をじかに渡す（週・月の記録の「今週／11/29」など。10.71.0〜） */
-    const lead = leadText ? leadText : showDate
+    /* 週・月の記録は、日付の一覧（探す・フォルダの中・計画の中）でも「今週／12/27」「今月／12月」（11.8.0〜。Today の週・月の記録と同じ書き方。
+       前は「12/27／日」と、その日の記録のように出ていた） */
+    const isPeriod = showDate && !!r.date && (r.scope === "week" || r.scope === "month");
+    const lead = leadText ? leadText : isPeriod ? periodLead(r.scope, r.date) : showDate
         /* 今年の記録は「12/5／土」。**今年でない記録は、2行目を曜日でなく年（「2025」）にする**（10.73.0〜。去年の記録と見分けるため。いつも年を書くとうるさい） */
         ? (r.date && r.scope !== "stock" ? [Number(r.date.slice(5, 7)) + "/" + Number(r.date.slice(8, 10)), r.date.slice(0, 4) === todayStr().slice(0, 4) ? WEEK_LABELS[dowOf(r.date)] : r.date.slice(0, 4)] : null)
         : timeCol ? (r.time ? [r.time, (r.type !== "memo" && r.endTime) ? r.endTime : ""]
             /* 「終日」の見出しの下では、左の列に「終日」と重ねて書かない（timeCol === "all" のときだけ書く） */
             : (r.type === "schedule" && r.scope !== "stock" && timeCol === "all" ? ["終日", ""] : ["", ""])) : null;
-    const leadMute = !!leadText || (!showDate && lead && lead[0] === "終日");
+    const leadMute = !!leadText || isPeriod || (!showDate && lead && lead[0] === "終日");
     const metaTime = showDate && t && !dueOf(r) ? t : "";
     /* 10.69.0〜 種類の名前は出さない（しるしのアイコンと色で分かる） */
     const hasMeta = !!(dueOf(r) || metaTime || spansDays(r) || repeated);
@@ -25663,7 +25714,9 @@ function RecordRow({ r, onEdit, onToggleItem, repeated, selectMode, selectable =
             /* このメモを引用した記録（2.26.0〜）。押すと下から紙が出て、たどれる */
             quotedN > 0 && (react_1.default.createElement("div", { className: "mt-1", style: { marginBottom: -8 } },
                 react_1.default.createElement(QuotedByLink, { n: quotedN, selectMode: selectMode, onOpen: () => setQuotedOpen(true) }))),
-            ratio && (react_1.default.createElement("div", { className: "mb-1" },
+            /* 題名のあるリストは、右上のボタンの箱より下から始める（11.8.0〜）。横に並ぶと「50%」や ⇄ が箱に押されて右はしからずれる。
+               題名の無いリスト（計画の1行だけのリストなど）は、これまでどおりボタンと同じ段に並べる */
+            ratio && (react_1.default.createElement("div", { className: "mb-1", style: (r.title || "").trim() ? { clear: "right" } : undefined },
                 ratio.total > 1 && (react_1.default.createElement("div", { className: "mb-1" },
                     react_1.default.createElement(ProgressLine, { done: ratio.done, total: ratio.total, items: r.items, color: color, strong: allDone }))),
                 react_1.default.createElement("div", { className: "-ml-1.5 space-y-[2px]" }, (r.items || []).map((it) => (react_1.default.createElement("div", { key: it.id, className: "flex items-center gap-1" },
@@ -27446,6 +27499,8 @@ function DayScreen({ date, records, onClose, onEdit, onToggleItem, onPin, onDele
    ・種類は「どれか」、フォルダも「どれかに入っている」（4.0.0〜。タグのころは「すべて含む」だった）
    ・**はじめの状態が1画面に収まること。** 絞り込みは開いた状態で始める
    ============================================================ */
+/* 期間の開始日をえらんだときの終了日（探す・記録を選んで入れる、で同じ） */
+const spanEnd = (from, to) => (from && (!to || to < from) ? from : to);
 function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSelecting, order, onOrder, resetSig = 0 }) {
     const wideFind = useWideLand();
     const schedKinds = useSchedKinds();
@@ -27509,8 +27564,7 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
     const [applied, setApplied] = (0, react_1.useState)(null);
     /* 開始日を選んだら、終了日にも同じ日を入れる（10.91.0〜。持ち主の指示）。終了日はあとから変えられる。
        終了日がもう入っていて、開始日より後なら、そのまま残す（選び直した終了日を消さない） */
-    const setFromAuto = (v) => { setFrom(v); if (v && (!to || to < v))
-        setTo(v); };
+    const setFromAuto = (v) => { setFrom(v); setTo(spanEnd(v, to)); };
     const draft = { q, types, tags, from, to };
     const hasDraft = !!q.trim() || types.length > 0 || tags.length > 0 || !!from || !!to;
     const hasCriteria = !!applied;
@@ -27622,7 +27676,7 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
             react_1.default.createElement("div", { className: "rounded-2xl bg-white border border-neutral-200 p-2.5 space-y-2.5 mb-4" },
                 react_1.default.createElement(FilterFields, { q: q, onQ: setQ, onEnter: search, types: types, onToggleType: toggleType, folders: tags, onOpenFolders: () => setTagOpen(true), from: from, to: to, onFrom: setFromAuto, onTo: setTo }),
                 react_1.default.createElement("div", { className: "flex gap-2" },
-                    hasDraft && (react_1.default.createElement("button", { type: "button", onClick: clear, className: BTN_SECONDARY + " btn-h-lg px-4 fs-body shrink-0" }, "\u9078\u629E\u89E3\u9664")),
+                    (hasDraft || hasCriteria) && (react_1.default.createElement("button", { type: "button", onClick: clear, className: BTN_SECONDARY + " btn-h-lg px-4 fs-body shrink-0" }, "クリア")),
                     react_1.default.createElement("button", { type: "button", onClick: search, disabled: !hasDraft, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" },
                         react_1.default.createElement(lucide_react_1.Search, { size: 17 }),
                         " \u691C\u7D22\u3059\u308B"))))),
@@ -28156,7 +28210,7 @@ function PlanScreen({ plans, records, onOpenPlan, onPinPlan, sort, onSort, onCha
     const [edit, setEdit] = (0, react_1.useState)(null);
     const [del, setDel] = (0, react_1.useState)(null);
     /* 10.94.0〜 札を長押し → 選ぶモード（ピンがチェックの丸に）→ まとめて削除。操作の小窓は「…」から */
-    const psel = useSelectMode((ids) => ids.forEach((id) => onDeletePlan(id)), true);
+    const psel = useSelectMode((ids) => onDeletePlan(ids), true);
     (0, react_1.useEffect)(() => { if (onSelecting)
         onSelecting(psel.on); }, [psel.on]); // eslint-disable-line
     (0, react_1.useEffect)(() => () => { if (onSelecting)
@@ -28826,11 +28880,11 @@ function FolderSetupSheet({ folder, records, onCancel, onSave }) {
                     /* 探す画面と同じく、Collapse でなめらかに開け閉めする（2.18.0〜。keepMounted を外さない） */
                     react_1.default.createElement(Collapse, { open: fOpen, keepMounted: true },
                         react_1.default.createElement("div", { className: "rounded-2xl bg-white border border-neutral-200 p-2.5 space-y-2.5 mb-4" },
-                            react_1.default.createElement(FilterFields, { q: draft.q, onQ: (v) => setD({ q: v }), onEnter: search, types: draft.types, onToggleType: toggleDType, folders: draft.folders, onOpenFolders: others.length ? () => setFPickOpen(true) : undefined, from: draft.from, to: draft.to, onFrom: (v) => setD({ from: v }), onTo: (v) => setD({ to: v }), extra: (react_1.default.createElement(FilterPill, { on: draft.mine, onClick: () => setD({ mine: !draft.mine }) },
+                            react_1.default.createElement(FilterFields, { q: draft.q, onQ: (v) => setD({ q: v }), onEnter: search, types: draft.types, onToggleType: toggleDType, folders: draft.folders, onOpenFolders: others.length ? () => setFPickOpen(true) : undefined, from: draft.from, to: draft.to, onFrom: (v) => setD({ from: v, to: spanEnd(v, draft.to) }), onTo: (v) => setD({ to: v }), extra: (react_1.default.createElement(FilterPill, { on: draft.mine, onClick: () => setD({ mine: !draft.mine }) },
                                     react_1.default.createElement(lucide_react_1.Check, { size: 14, strokeWidth: 3, className: "thick" }),
                                     " 入れたもの")) }),
                             react_1.default.createElement("div", { className: "flex gap-2" },
-                                (hasDraft || hasCriteria) && (react_1.default.createElement("button", { type: "button", onClick: clear, className: BTN_SECONDARY + " btn-h-lg px-4 fs-body shrink-0" }, "条件を外す")),
+                                (hasDraft || hasCriteria) && (react_1.default.createElement("button", { type: "button", onClick: clear, className: BTN_SECONDARY + " btn-h-lg px-4 fs-body shrink-0" }, "クリア")),
                                 react_1.default.createElement("button", { type: "button", onClick: search, disabled: !hasDraft && !hasCriteria, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" },
                                     react_1.default.createElement(lucide_react_1.Search, { size: 17 }),
                                     " 検索する")))),
@@ -28869,10 +28923,13 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
        記録を消す場所ではない（消したいときは、その記録をひらいて消す）。
        4.0.0〜：入っているものは、どれでも外せる（条件で入るものが無くなった） */
     const sel = useSelectMode(null, true);
+    const fctx = useFolders();
     const removeFromFolder = (ids) => {
         const set = new Set(ids);
         onChange({ ...folder, picked: (folder.picked || []).filter((x) => !set.has(x)) });
         sel.stop();
+        if (fctx.tell)
+            fctx.tell(`${ids.length}件をフォルダから外しました`);
     };
     const [closing, close] = useClosing(onClose, FT_EXIT_RIGHT_MS);
     const [, closeInstant] = useClosing(onClose);
@@ -28892,6 +28949,21 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
     const typeCounts = (0, react_1.useMemo)(() => { const m = new Map(); list.forEach((r) => m.set(r.type, (m.get(r.type) || 0) + 1)); return [...m.entries()]; }, [list]);
     const typeOn = wide && fType && typeCounts.some(([t]) => t === fType) ? fType : "";
     const shown = (0, react_1.useMemo)(() => list.filter((r) => (!typeOn || r.type === typeOn) && (!fWords.length || (() => { const t = recordAllText(r).toLowerCase(); return fWords.every((w) => t.includes(w)); })())), [list, fWords, typeOn]);
+    /* 探す語・種類でしぼったまま新しく書くと、書いた記録がその場で見えず「入らなかった」ように見えた（11.8.0〜）。
+       保存した記録がしぼりに隠れるときだけ、しぼりを外す（コレクションの＋と同じ考え方。やめたときは外さない） */
+    const addFrom = (0, react_1.useRef)(null);
+    const startAdd = () => { addFrom.current = new Set(list.map((r) => r.id)); onAddRecord(folder); };
+    (0, react_1.useEffect)(() => {
+        const had = addFrom.current;
+        const made = had && list.find((r) => !had.has(r.id));
+        if (!made)
+            return;
+        addFrom.current = null;
+        if (!shown.some((r) => r.id === made.id)) {
+            setFq("");
+            setFType("");
+        }
+    }, [list]); // eslint-disable-line
     const searchBox = (cls) => ce("label", { className: "ft-fsearch " + (cls || "") },
         ce(lucide_react_1.Search, { size: 18, className: "shrink-0 text-neutral-400" }),
         ce("input", { type: "search", value: fq, onChange: (e) => setFq(e.target.value), placeholder: `${folder.name || "このフォルダ"}の中を探す`, enterKeyHint: "search", "aria-label": "このフォルダの中を探す", className: "ft-fsearch-in" }),
@@ -28916,11 +28988,11 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
                     ce(SideSec, { label: "種類" }, ce("div", { className: "ft-fside-types" },
                         ce(FolderTypeRow, { type: "", n: list.length, on: !typeOn, onTap: () => setFType("") }),
                         typeCounts.map(([t, n]) => ce(FolderTypeRow, { key: t, type: t, n, on: typeOn === t, onTap: () => setFType(typeOn === t ? "" : t) }))))) : null,
-                foot: sel.on ? null : ce("button", { type: "button", onClick: () => onAddRecord(folder), className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Plus, { size: 18 }), " 新しい記録") }, body())
+                foot: sel.on ? null : ce("button", { type: "button", onClick: startAdd, className: BTN_PRIMARY + " flex-1 btn-h-lg fs-subhead" }, ce(lucide_react_1.Plus, { size: 18 }), " 新しい記録") }, body())
                 : ce("div", { className: "flex-1 overflow-y-auto px-5 py-4 ft-col ft-colwide pad-fab" },
                     list.length ? ce("div", { className: "ft-fsearch-top" }, searchBox()) : null,
                     body()),
-            !sel.on && !wide && (ce("button", { type: "button", onClick: () => onAddRecord(folder), "aria-label": "このフォルダに新しく書く", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center card-soft ft-tap ft-fab", style: { zIndex: 40, bottom: "calc(env(safe-area-inset-bottom) + 24px)" } },
+            !sel.on && !wide && (ce("button", { type: "button", onClick: startAdd, "aria-label": "このフォルダに新しく書く", className: "fixed right-5 w-14 h-14 rounded-2xl bg-fab text-white flex items-center justify-center card-soft ft-tap ft-fab", style: { zIndex: 40, bottom: "calc(env(safe-area-inset-bottom) + 24px)" } },
                 ce(lucide_react_1.Plus, { size: 26 }))),
             ce(SelectBar, { sel: sel, list: list, extraLabel: "フォルダから外す", onExtra: removeFromFolder }),
             menuOpen && (ce(TypePickSheet, { title: folder.name || "フォルダ",
@@ -28939,7 +29011,7 @@ function FolderDetail({ folder, records, onClose, onChange, onDelete, onAddRecor
 }
 function FolderScreen({ folders, records, onOpen, onPin, sort, onSort, onChange, onDelete, plans = [], onOpenPlan, onPinPlan, onChangePlan, onDeletePlan, kind = "folder", onKind, onAdd, onSelecting, resetSig = 0 }) {
     /* 10.94.0〜 札を長押し → 選ぶモード（ピンがチェックの丸に）→ まとめて削除。記録の札と同じ動き。名前・アイコンは「…」かひらいた先で直す */
-    const gsel = useSelectMode((ids) => ids.forEach((id) => (kind === "coll" ? onDeletePlan(id) : onDelete(id))), true);
+    const gsel = useSelectMode((ids) => (kind === "coll" ? onDeletePlan(ids) : onDelete(ids)), true);
     (0, react_1.useEffect)(() => { if (onSelecting)
         onSelecting(gsel.on); }, [gsel.on]); // eslint-disable-line
     (0, react_1.useEffect)(() => () => { if (onSelecting)
@@ -32424,6 +32496,11 @@ function InkEditor({ initial, onSave, onCancel, title = "手書きメモ", onDet
     ttlRef.current = ttl;
     const [ttlAsk, setTtlAsk] = (0, react_1.useState)(false);
     const inkRef = (0, react_1.useRef)(initial || null);
+    /* 書いてから閉じる動き（11.8.0〜）。ほかの入力画面（RecordForm）と同じく下へ滑って閉じる。保存は先に済ませ、閉じる部分だけを動きのあとへ回す */
+    const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_BOTTOM_MS);
+    const doneRef = (0, react_1.useRef)(false);
+    /* 線が1本も無いあいだは「保存」を押せない（11.8.0〜。ほかの記録で中身が空のときと同じ。前は押せて、何も残さず閉じていた） */
+    const [hasInk, setHasInk] = (0, react_1.useState)(!!(initial && initial.s && initial.s.length));
     const [dirty, setDirty] = (0, react_1.useState)(!!startDirty); /* 書きかけから開いたときは、はじめから「変えた」扱い（保存できる・閉じるとき確かめる） */
     /* 【7.3.0〜 自動保存はやめた。下の flush は「書きかけ」を置くだけ】以前の説明：書くのをやめて 1.2 秒たったら保存する。
        "" ＝ まだ何もしていない／"wait" ＝ 保存待ち／"saved" ＝ 保存した。
@@ -32530,7 +32607,7 @@ function InkEditor({ initial, onSave, onCancel, title = "手書きメモ", onDet
     (0, react_1.useEffect)(() => {
         if (!onDraft)
             return undefined;
-        const out = () => { if (dirtyRef.current) {
+        const out = () => { if (dirtyRef.current && !doneRef.current) {
             pendingRef.current = true;
             flushRef.current(true);
         } };
@@ -32542,6 +32619,7 @@ function InkEditor({ initial, onSave, onCancel, title = "手書きメモ", onDet
     }, [onDraft]);
     const changed = (v) => {
         inkRef.current = v;
+        setHasInk(!!(v && v.s && v.s.length));
         setDirty(true);
         if (!onDraft)
             return;
@@ -32550,24 +32628,27 @@ function InkEditor({ initial, onSave, onCancel, title = "手書きメモ", onDet
         timer.current = setTimeout(() => flushRef.current(), 1600);
     };
     const save = () => {
+        if (closing)
+            return;
         clearTimeout(timer.current);
         pendingRef.current = false;
         genRef.current++;
         const o = result();
-        if (!o) {
-            onCancel();
+        if (!o)
             return;
-        }
-        onSave(o);
+        doneRef.current = true;
+        /* onSave(中身, 閉じる)：受け取る側は、すぐ保存してから 閉じる(片づけ) を呼ぶ */
+        onSave(o, (fin) => requestClose(fin));
     };
     /* 保存せずに閉じる：ほかの記録と同じ。書き足していたら確かめてから、書いたものを残さずに閉じる */
     const [confirmLeave, setConfirmLeave] = (0, react_1.useState)(false);
-    const leave = () => { clearTimeout(timer.current); pendingRef.current = false; genRef.current++; (onDiscard || onCancel)(); };
-    const cancel = () => { if (dirty)
+    const leave = () => { clearTimeout(timer.current); pendingRef.current = false; genRef.current++; doneRef.current = true; requestClose(onDiscard || onCancel); };
+    const cancel = () => { if (closing)
+        return; if (dirty)
         setConfirmLeave(true);
     else
-        onCancel(); };
-    return react_1.default.createElement(OverlayScreen, { from: "bottom", zIndex: 60 },
+        requestClose(onCancel); };
+    return react_1.default.createElement(OverlayScreen, { from: "bottom", zIndex: 60, closing: closing },
         react_1.default.createElement("div", { className: "absolute inset-0 bg-app flex flex-col ft-inkedit", "data-ft-overlay": "" },
             react_1.default.createElement("div", { className: "shrink-0 flex items-center gap-2 px-3 border-b border-neutral-200 bg-white ft-inkhead", style: { paddingTop: "max(calc(env(safe-area-inset-top) + 8px), 22px)", paddingBottom: 8 } },
                 react_1.default.createElement("button", { type: "button", onClick: cancel, "aria-label": "閉じる", className: "ft-inkhead-x w-11 h-11 flex items-center justify-center rounded-full text-neutral-600 ft-tap" }, react_1.default.createElement(lucide_react_1.X, { size: 24 })),
@@ -32578,7 +32659,7 @@ function InkEditor({ initial, onSave, onCancel, title = "手書きメモ", onDet
                     null),
                 /* フォルダ・詳細（7.0.0〜、いつも出す）。書いたものがあれば、いまの絵を渡す（受け取る側が保存してから開く） */
                 onDetail ? react_1.default.createElement("button", { type: "button", onClick: () => { clearTimeout(timer.current); pendingRef.current = false; genRef.current++; onDetail(inkRef.current && inkRef.current.s && inkRef.current.s.length ? result() : null, ttlRef.current.trim()); }, className: BTN_SECONDARY + " px-3 fs-body-sm", style: { minHeight: 42 } }, "フォルダ・詳細") : null,
-                react_1.default.createElement("button", { type: "button", onClick: save, disabled: !dirty, className: BTN_PRIMARY + " px-5 fs-body", style: { minHeight: 42 } }, "保存")),
+                react_1.default.createElement("button", { type: "button", onClick: save, disabled: !dirty || !hasInk, className: BTN_PRIMARY + " px-5 fs-body", style: { minHeight: 42 } }, "保存")),
             askNode,
             confirmLeave ? react_1.default.createElement(ConfirmDialog, { title: "保存せずに閉じますか", body: "書いた内容は残りません。", danger: false, confirmLabel: "閉じる", onCancel: () => setConfirmLeave(false), onConfirm: () => { setConfirmLeave(false); leave(); } }) : null,
             ttlAsk ? react_1.default.createElement(NameDialog, { yomi: true, title: "タイトル", placeholder: "タイトル", initial: ttl, confirmLabel: "決定", onCancel: () => setTtlAsk(false), onConfirm: (v) => { setTtlAsk(false); setTtl(v); ttlRef.current = v; setDirty(true); if (onDraft) {
@@ -32597,7 +32678,7 @@ function InkEditButton({ rec, onChange, onDelete }) {
     const [open, setOpen] = (0, react_1.useState)(false);
     return react_1.default.createElement(react_1.default.Fragment, null,
         react_1.default.createElement("button", { type: "button", onClick: () => setOpen(true), className: BTN_SECONDARY + " w-full btn-h-lg fs-body mb-3 flex items-center justify-center gap-2" }, react_1.default.createElement(lucide_react_1.Pencil, { size: 17 }), "手書きを編集"),
-        open && react_1.default.createElement(InkEditor, { initial: rec.ink, initialTitle: rec.title || "", onDelete: onDelete || undefined, onCancel: () => setOpen(false), onSave: ({ ink, png, title }) => { onChange({ ink, images: [png, ...(rec.images || []).slice(1)], title }); setOpen(false); } }));
+        open && react_1.default.createElement(InkEditor, { initial: rec.ink, initialTitle: rec.title || "", onDelete: onDelete || undefined, onCancel: () => setOpen(false), onSave: ({ ink, png, title }, close) => { onChange({ ink, images: [png, ...(rec.images || []).slice(1)], title }); close(() => setOpen(false)); } }));
 }
 /* 日ごとの手書きのページ（横長の Today の右）。書くたびに、少し待ってから保存する */
 function DayInkPanel({ date, records, onSave, onEdit }) {
@@ -32936,9 +33017,7 @@ function PeriodNotes({ date, scopes, records, onEdit, onToggleItem, onPin, onAdd
         /* 10.71.0〜 灰色の台はやめた（暗く見える・見づらい、と持ち主）。日の一覧と同じ3列の札のまま、
            左の列（時刻のところ）に小さく「今週／11/29」「今月／12月」。まとまりの境目は余白（--gap-group）、札どうしは点線。
            **台・見出しの行・線を戻さないこと。** 何も無いときは何も出さない（横長の右の面だけ「まだありません」の札。面が空っぽに見えないように） */
-        const now = scope === "week" ? weekKeyOf(todayStr()) === key : monthKeyOf(todayStr()) === key;
-        const l1 = scope === "week" ? (now ? "今週" : "週") : (now ? "今月" : "月");
-        const l2 = scope === "week" ? fmtDateShort(key) : `${Number(key.slice(5, 7))}月`;
+        const [l1, l2] = periodLead(scope, key);
         if (!list.length && !wide)
             return null;
         /* 横長（11.7.0〜）：右の列は、探す・計画・フォルダと同じ「見出し（SideSec）＋中身」。左の細い列（今週／12/20）は使わない */
@@ -34426,21 +34505,32 @@ function planItemClean(t) {
     }
     return out;
 }
-function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
+function PlanItemForm({ initial, isNew, onSave, onDelete, onClose, onAutoDraft, onDropDraft, tell }) {
     const ce = react_1.default.createElement;
-    const N = useTypeNames();
     const color = useTypeColor("checklist");
-    /* iPhone は ftKb.prime の流れでカーソルを入れる（11.4.0〜）。ほかの端末は、これまでどおり autoFocus */
-    const [auto] = (0, react_1.useState)(() => !!isNew && !ftKb.primed());
+    /* 11.8.0〜 上の段・元に戻す・途中保存・自動下書き・保存の知らせは、記録の入力画面（RecordForm）と同じ部品。
+       カーソルを入れるのも同じく iPhone だけ（ftKb.prime の流れ）。**この画面だけの動きを足さないこと** */
     const boxRef = useFirstCursor();
     const [draftText, setDraftText] = (0, react_1.useState)("");
-    const [rec, setRec] = (0, react_1.useState)(() => ({ text: "", date: "", time: null, endDate: "", endTime: "", byDue: false, note: "", ...initial, sub: planSub(initial).map((s) => ({ ...s })) }));
-    const [dirty, setDirty] = (0, react_1.useState)(false);
+    const form = useFormRec(() => ({ text: "", date: "", time: null, endDate: "", endTime: "", byDue: false, note: "", ...initial, sub: planSub(initial).map((s) => ({ ...s })) }));
+    const { rec, set, dirty, setDirty } = form;
     const [whenOpen, setWhenOpen] = (0, react_1.useState)(false);
     const [confirmLeave, setConfirmLeave] = (0, react_1.useState)(false);
     const [confirmDel, setConfirmDel] = (0, react_1.useState)(false);
     const [closing, requestClose] = useClosing((fn) => fn(), FT_EXIT_BOTTOM_MS);
-    const set = (patch) => { setRec((r) => ({ ...r, ...patch })); setDirty(true); };
+    /* 「手順を追加」に書きかけの字も1件として足したもの（途中保存と、背面へ回ったときの下書き） */
+    const recRef = (0, react_1.useRef)(rec);
+    recRef.current = rec;
+    const draftRef = (0, react_1.useRef)("");
+    draftRef.current = draftText;
+    const draftId = (0, react_1.useRef)("");
+    const withDraft = () => { const r = recRef.current; if (!draftRef.current)
+        return r; draftId.current = draftId.current || uid(); return { ...r, sub: [...r.sub, { id: draftId.current, text: draftRef.current, done: false }] }; };
+    const doneRef = (0, react_1.useRef)(false);
+    useAutoDraft(rec, dirty, doneRef, onAutoDraft ? (hiding) => onAutoDraft(hiding ? withDraft() : recRef.current) : null);
+    const [justSaved, showSaved] = useJustSaved();
+    const say = (m) => { if (tell)
+        tell(m); };
     const setStart = (v) => {
         if (!v) {
             set({ time: null });
@@ -34459,22 +34549,23 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
     const allDay = isAllDay(rec);
     const summary = noDate ? "日付なし" : checklistWhenSummary({ ...rec, type: "checklist", repeat: { freq: "none", days: [], until: "" } });
     const canSave = !!String(rec.text || "").trim() || rec.sub.some((s) => String(s.text || "").trim());
-    const leave = () => { if (!closing)
-        requestClose(() => onClose()); };
+    const shut = (after) => { if (closing)
+        return; doneRef.current = true; if (onDropDraft)
+        onDropDraft(); requestClose(() => { onClose(); if (after)
+        after(); }); };
+    const leave = () => shut();
     const cancel = () => (dirty || draftText ? setConfirmLeave(true) : leave());
     const finish = () => { if (closing || !canSave)
-        return; onSave(planItemClean(rec)); leave(); };
+        return; onSave(planItemClean(rec)); shut(() => say(isNew ? "記録しました" : "書き直しました")); };
+    const interimSave = () => { if (closing)
+        return; onSave(planItemClean(withDraft())); if (onDropDraft)
+        onDropDraft(); setDirty(false); showSaved(); };
     const dim = (off) => (off ? "opacity-40 pointer-events-none" : "");
     return ce(OverlayScreen, { from: "bottom", zIndex: 60, closing },
         ce("div", { className: "absolute inset-0 bg-white flex flex-col" },
-            ce("div", { className: "px-3 pb-2 flex items-center gap-1 shrink-0", style: SAFE_TOP(18) },
-                ce(TapButton, { onClick: cancel, "aria-label": "キャンセル", className: "min-w-[52px] min-h-[46px] flex items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 shrink-0" }, ce(lucide_react_1.X, { size: 28 })),
-                ce("span", { className: "flex-1 min-w-0 flex items-center justify-center gap-1.5" },
-                    ce("span", { style: { color: color.deep } }, typeIcon("checklist", 17)),
-                    ce("span", { className: "fs-subhead font-bold text-neutral-700 truncate" }, N.checklist || TYPE_LABELS.checklist)),
-                ce("span", { className: "min-w-[52px] shrink-0" })),
+            ce(FormHead, { type: "checklist", color, form, onCancel: cancel, onInterim: interimSave, canInterim: (canSave || !!draftText) && !closing, justSaved }),
             ce("div", { ref: boxRef, className: "flex-1 overflow-y-auto px-4 pb-28 ft-col" },
-                ce("input", { value: rec.text, onChange: (e) => set({ text: e.target.value }), placeholder: "タイトル", autoFocus: auto, "data-ft-first": "", ...titleEnter(!rec.sub.length, boxRef), className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } }),
+                ce("input", { value: rec.text, onChange: (e) => set({ text: e.target.value }), placeholder: "タイトル", "data-ft-first": "", ...titleEnter(!rec.sub.length, boxRef), className: "w-full rounded-xl border border-neutral-200 bg-white px-3.5 fs-title font-bold text-neutral-900 placeholder-neutral-300 focus:border-th-800 focus:outline-none mb-3", style: { minHeight: 52 } }),
                 ce(WhenCollapse, { summary, open: whenOpen, onToggle: () => setWhenOpen((v) => !v) },
                     ce(RowCard, { className: "mb-3" },
                         ce(SheetRow, { label: "終日" }, ce(Switch, { on: !noDate && allDay, label: "終日", onChange: (v) => (v ? set({ time: null, endTime: "", ...(rec.date ? {} : { date: todayStr() }) }) : setStart("09:00")) })),
@@ -34496,7 +34587,7 @@ function PlanItemForm({ initial, isNew, onSave, onDelete, onClose }) {
                 !isNew && onDelete ? ce("button", { type: "button", onClick: () => setConfirmDel(true), className: BTN_DANGER_SOFT + " flex-1 btn-h-lg fs-body" }, "削除") : null,
                 ce("button", { type: "button", onClick: finish, disabled: !canSave, style: { flex: 1.4 }, className: BTN_PRIMARY + " btn-h-lg fs-body" }, ce(lucide_react_1.Check, { size: 17 }), " 保存")),
             confirmLeave ? ce(ConfirmDialog, { title: "保存せずに閉じますか", body: "書いた内容は残りません。", danger: false, confirmLabel: "閉じる", onCancel: () => setConfirmLeave(false), onConfirm: () => { setConfirmLeave(false); leave(); } }) : null,
-            confirmDel ? ce(ConfirmDialog, { title: `「${rec.text || "（名前なし）"}」を削除しますか`, body: "消すと元に戻せません。", onCancel: () => setConfirmDel(false), onConfirm: () => { setConfirmDel(false); onDelete(); leave(); } }) : null));
+            confirmDel ? ce(ConfirmDialog, { title: `「${rec.text || "（名前なし）"}」を削除しますか`, body: "消すと元に戻せません。", onCancel: () => setConfirmDel(false), onConfirm: () => { setConfirmDel(false); onDelete(); shut(() => say("削除しました")); } }) : null));
 }
 /* ============================================================
    線路図（10.75.0〜。計画のリストの「ガント」）。上から下へ日付が進み、リスト1つ＝縦の線1本。
@@ -34643,12 +34734,22 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
     catch (e) { /* noop */ } };
     /* 10.93.0〜 リストの長押しで選ぶモード → まとめて削除（探す・フォルダの中と同じ動き。RecordRow の onLongSelect・SelectBar）。
        札の id は "pi:" ＋ リストの id（planItemRec） */
-    const planSel = useSelectMode((ids) => patch((p) => ({ ...p, todo: planTodo(p).filter((t) => !ids.includes("pi:" + t.id)) })), true);
+    const planSel = useSelectMode((ids) => { patch((p) => ({ ...p, todo: planTodo(p).filter((t) => !ids.includes("pi:" + t.id)) })); if (pctx.tell)
+        pctx.tell(`${ids.length}件を削除しました`); }, true);
     /* 10.93.0〜 左右のスワイプで リスト ⇄ ガント（フォルダの画面のタブと同じ決まり：横 60px 以上・縦の 1.5 倍以上・0.45 秒以内。
        左へはらう＝ガント、右へ＝リスト）。並べ替え・選ぶモードのあいだ・画面の左はし（戻る）からは受けない */
     const [swDir, setSwDir] = (0, react_1.useState)("");
     const swRef = (0, react_1.useRef)(null);
     const [editItem, setEditItem] = (0, react_1.useState)(null);
+    /* 書きかけの続き（11.8.0〜）。「書きかけの記録があります」から開いたときに、リストの画面をひらく */
+    const pctx = react_1.default.useContext(PlanCtx);
+    (0, react_1.useEffect)(() => {
+        const q = pctx.resume;
+        if (!q || q.planId !== plan.id)
+            return;
+        pctx.takeResume();
+        setEditItem({ t: q.item, isNew: !planTodo(plan).some((x) => x.id === q.item.id) });
+    }, [pctx.resume]); // eslint-disable-line
     const [just, setJust] = (0, react_1.useState)(() => new Set());
     const justTimers = (0, react_1.useRef)({});
     (0, react_1.useEffect)(() => () => Object.values(justTimers.current).forEach(clearTimeout), []);
@@ -34723,7 +34824,7 @@ function PlanBody({ plan, records, color, onChange, onEditRecord, onToggleItem, 
         ce(SelectBar, { sel: planSel, list: itemRecs }),
         arrange || planSel.on ? null : ce("button", { type: "button", onClick: () => { ftKb.prime("input", "next"); setEditItem({ t: { id: uid(), text: "", done: false, date: "", sec: "", sub: [] }, isNew: true }); }, className: "ft-addwk ft-tap ft-padd" }, ce(lucide_react_1.Plus, { size: 16 }), "リストを追加"),
         askItemNode,
-        editItem ? ce(PlanItemForm, { key: editItem.t.id, initial: editItem.t, isNew: editItem.isNew, onClose: () => setEditItem(null), onDelete: () => removeTask(editItem.t.id), onSave: (nt) => patch((p) => { const list = planTodo(p); return list.some((x) => x.id === nt.id) ? { ...p, todo: list.map((x) => (x.id === nt.id ? { ...x, ...nt } : x)) } : { ...p, todo: [...planOrdered(p).map((x) => ({ ...x, sec: "" })), { ...nt, sec: "" }], secs: [] }; }) }) : null);
+        editItem ? ce(PlanItemForm, { key: editItem.t.id, initial: editItem.t, isNew: editItem.isNew, tell: pctx.tell, onAutoDraft: pctx.draftItem ? (r) => pctx.draftItem(plan, r) : undefined, onDropDraft: pctx.dropItem ? () => pctx.dropItem(editItem.t.id) : undefined, onClose: () => setEditItem(null), onDelete: () => removeTask(editItem.t.id), onSave: (nt) => patch((p) => { const list = planTodo(p); return list.some((x) => x.id === nt.id) ? { ...p, todo: list.map((x) => (x.id === nt.id ? { ...x, ...nt } : x)) } : { ...p, todo: [...planOrdered(p).map((x) => ({ ...x, sec: "" })), { ...nt, sec: "" }], secs: [] }; }) }) : null);
     const ev = planEvents(plan).length ? ce(PlanEvents, { plan, color, patch }) : null;
     /* 8.1.0〜 「達成」は、名前の右（いつも見える場所）。下に置くと、記録が多いときに見つからなかった */
     const fin = !plan.doneAt ? ce("button", { type: "button", onClick: onDone, className: "ft-pfin2 ft-tap", style: { color: color.deep, borderColor: color.line } }, ce(lucide_react_1.Check, { size: 16, strokeWidth: 2.6 }), "達成") : null;
@@ -34949,7 +35050,7 @@ function AppMain() {
         if (id && ids.has(id))
             clearDraft();
     };
-    const [msg, tell] = useToast();
+    const [msg, tell, tellSeq] = useToast();
     /* 最新バージョンに更新（2.27.0〜。引継書 6-⑲）。
        updating ＝ null（何もしていない）／ "check"（確かめている）／ 版数の文字（その版へ入れ替えている）。
        **メニューは閉じないこと。** 行の下の字で、いまどこまで進んだかを見せる */
@@ -35101,7 +35202,10 @@ function AppMain() {
                    保存ずみの記録を書き直していた下書き（__existed、または以前の版で残った
                    updatedAt 付きのもの）なのに、その記録がもう無い＝消したあと。黙って捨てる。
                    新しく書きはじめた下書き（まだ一度も保存していない）は、そのまま出す */
-                const gone = d && (d.__existed || d.updatedAt) && !loadedRecords.some((r) => r.id === d.id);
+                /* 計画のリストの書きかけ（__plan）は、計画と、その中のリストで見る */
+                const dPlan = d && d.__plan ? loadedPlans.find((p) => p.id === d.__plan) : null;
+                const gone = d && (d.__plan ? !dPlan || !d.__item || (d.__existed && !planTodo(dPlan).some((x) => x.id === d.__item.id))
+                    : (d.__existed || d.updatedAt) && !loadedRecords.some((r) => r.id === d.id));
                 if (gone) {
                     storageSet(DRAFT_KEY, "");
                 }
@@ -35297,10 +35401,14 @@ function AppMain() {
         }
         setEditing(r);
     };
+    /* 探す・フォルダの中・計画の中から開くとき（11.8.0〜）。ここでは「どの日から開いたか」が無いので、
+       繰り返しの「〜より先を削除」は今日を基準にする（RecordForm が __fromList を見る）。
+       11.7.0 までは始まりの日が基準になり、過去のぶんまで記録ごと消えていた */
+    const openEditList = (r) => openEdit(r && r.repeat && r.repeat.freq && r.repeat.freq !== "none" && r.date && r.date < todayStr() ? { ...r, __fromList: true } : r);
     const saveRecord = async (rec0, opts = {}) => {
         /* 画面のための目印は、保存の前に外す */
         /* __folders ＝ 入力画面の「フォルダに追加」で選んだフォルダ（4.0.0〜）。記録には書かず、フォルダの側（picked）へ書く */
-        const { __onDate, __repeat, __fromDraft, __existed, __folders, ...clean } = rec0 || {};
+        const { __onDate, __fromList, __repeat, __fromDraft, __existed, __folders, ...clean } = rec0 || {};
         /* 「書き直し」か「新しく記録」かは、保存の前に決めておく。
            **この変数を消さないこと。** 2.11.10 までは定義が無く、保存のたびに
            ReferenceError で止まり、「記録しました」が出ていなかった */
@@ -35352,12 +35460,21 @@ function AppMain() {
             return { ...f, picked: w ? [...(f.picked || []), id] : (f.picked || []).filter((x) => x !== id), updatedAt: now };
         }));
     };
+    /* 消した記録を、どのフォルダからも外す。**変わらないときは書かないこと。** 触っていないのに
+       「まだ控えを取っていない」と数えられてしまう */
+    const dropFromFolders = (set) => {
+        const hit = (f) => (f.picked || []).some((x) => set.has(x));
+        if (foldersRef.current.some(hit))
+            setFolders((prev) => prev.map((f) => (hit(f) ? { ...f, picked: (f.picked || []).filter((x) => !set.has(x)) } : f)));
+    };
     const deleteRecord = (id) => {
         /* 書きかけから開いた、まだ一度も保存していない記録を消すときは、一覧に無い。
            **変わらないときは一覧を書かないこと。** 触っていないのに
            「まだ控えを取っていない」と数えられてしまう */
         const had = recordsRef.current.some((r) => r.id === id);
         const next = had ? setRecords((prev) => prev.filter((r) => r.id !== id)) : recordsRef.current;
+        /* フォルダに入れてあった控えも一緒に外す（11.8.0〜。まとめて削除 deleteMany と同じ） */
+        dropFromFolders(new Set([id]));
         /* **記録だけを渡さないこと。** 計画やフォルダのアイコン、
            見出しの帯の写真まで「使われていない」と見なされて消えてしまう */
         /* **いま開いている記録を、そのまま数に入れないこと。**
@@ -35380,10 +35497,7 @@ function AppMain() {
         const draftGone = !!draftIdRef.current && set.has(draftIdRef.current);
         clearDraftOf(set);
         sweepPhotos({ records: left, plans: plansRef.current, kinds: kindsRef.current, folders: foldersRef.current, prefs: prefsRef.current, draft: draftGone ? null : draft, editing: (editing && set.has(editing.id)) ? null : editing });
-        /* **変わらないときは書かないこと。** 触っていないのに
-           「まだ控えを取っていない」と数えられてしまう */
-        if (foldersRef.current.some((f) => (f.picked || []).some((x) => set.has(x))))
-            setFolders((prev) => prev.map((f) => ({ ...f, picked: (f.picked || []).filter((x) => !set.has(x)) })));
+        dropFromFolders(set);
         tell(`${ids.length}件を削除しました`);
     };
     /* チェックの入れ外し。
@@ -35524,7 +35638,8 @@ function AppMain() {
         const to = plans.find((p) => p.id === toId);
         tell(`「${(to && to.name) || "計画"}」に移しました`);
     };
-    const deletePlan = (id) => { setPlans((prev) => prev.filter((x) => x.id !== id)); setPlanOpen(null); tell("計画を削除しました"); };
+    /* id は1つでも、まとめて（配列）でも受ける。知らせの字は、記録のまとめて削除と同じ形（11.8.0〜） */
+    const deletePlan = (id) => { const ids = new Set(Array.isArray(id) ? id : [id]); const one = plansRef.current.find((x) => ids.has(x.id)); setPlans((prev) => prev.filter((x) => !ids.has(x.id))); setPlanOpen(null); tell(ids.size > 1 ? `${ids.size}件を削除しました` : (one && planKindOf(one) === "list" ? "コレクション" : "計画") + "を削除しました"); };
     /* 複数の日付に、同じチェックリストをまとめて作る */
     /* --- フォルダ --- */
     const addFolder = (name, icon) => { const f = { ...emptyFolder(name), icon: icon || "" }; setFolders((prev) => [...prev, f]); setFolderOpen(f.id); };
@@ -35532,7 +35647,7 @@ function AppMain() {
        （リネーム・設定の保存・フォルダから外す）。**更新日時（並び順の基準）をここで刻む。**
        上への固定（pinned）は togglePinFolder が別に持つので、ここでは触らない */
     const changeFolder = (f) => setFolders((prev) => prev.map((x) => (x.id === f.id ? { ...f, updatedAt: new Date().toISOString() } : x)));
-    const deleteFolder = (id) => { setFolders((prev) => prev.filter((x) => x.id !== id)); setFolderOpen(null); tell("フォルダを削除しました"); };
+    const deleteFolder = (id) => { const ids = new Set(Array.isArray(id) ? id : [id]); setFolders((prev) => prev.filter((x) => !ids.has(x.id))); setFolderOpen(null); tell(ids.size > 1 ? `${ids.size}件を削除しました` : "フォルダを削除しました"); };
     /* --- タグの整理。一覧と記録の両方に同じことをすること --- */
     const renameTag = (from, to) => {
         const v = normalizeTags([to])[0];
@@ -35722,8 +35837,10 @@ function AppMain() {
         setInPlan(null);
         setInFolder(null);
         /* **いつも今日の記録として作らないこと。**
-           ほかの日や週を見ているときは、その日に付くほうが手数が少ない */
-        const base = s ? emptyRecord(type, s.dateKey, s.scope) : emptyRecord(type, viewDate || todayStr());
+           ほかの日や週を見ているときは、その日に付くほうが手数が少ない。
+           **見ている日に付けるのは Today だけ（11.8.0〜）。** フォルダ・計画の中には「見ている日」が無いので今日にする。
+           11.7.0 までは、前に Today で見ていた日（別の日・月のはじめなど）が、フォルダで作る記録に黙って入っていた */
+        const base = s ? emptyRecord(type, s.dateKey, s.scope) : emptyRecord(type, pl || fo ? todayStr() : viewDate || todayStr());
         /* 計画やフォルダの中で作ったときは、はじめからそこに入るようにしておく */
         if (pl)
             base.planId = pl;
@@ -35771,6 +35888,15 @@ function AppMain() {
         const prev = recordsRef.current.find((r) => r.id === base.id);
         const { images, __fromDraft, __ink, __existed, ...rest } = prev || base;
         const d = { ...rest, ...(base.__folders ? { __folders: base.__folders } : {}), ink: o.ink, title: o.title, __ink: true, __existed: !!prev };
+        draftIdRef.current = d.id;
+        storageSet(DRAFT_KEY, JSON.stringify(d));
+    };
+    /* 計画のリストの書きかけ（11.8.0〜）。記録の書きかけと同じ置き場・同じ小窓。目印は __plan（計画の id）と __item（リストの中身） */
+    const [planResume, setPlanResume] = (0, react_1.useState)(null);
+    const putPlanItemDraft = (plan, item) => {
+        const now = plansRef.current.find((p) => p.id === plan.id);
+        const d = { ...emptyRecord("checklist", item.date || todayStr()), id: "pi:" + item.id, title: item.text || "", items: planSub(item).map((x) => ({ id: x.id, text: x.text || "", done: !!x.done })),
+            __plan: plan.id, __item: item, __existed: !!now && planTodo(now).some((x) => x.id === item.id) };
         draftIdRef.current = d.id;
         storageSet(DRAFT_KEY, JSON.stringify(d));
     };
@@ -35934,7 +36060,7 @@ function AppMain() {
         return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
     }, []);
     const planBadge = (0, react_1.useMemo)(() => (plans || []).filter((p) => planKindOf(p) === "goal" && planDueSoon(p, dayNow, planDueDaysOf(prefs)).length > 0).length, [plans, dayNow, prefs.planDueDays]); // eslint-disable-line
-    (0, react_1.useEffect)(() => { tell(""); }, [editing, dayOpen, planOpen, folderOpen, settingsOpen, backupOpen, tagScreenOpen, helpOpen, tab]); // eslint-disable-line
+    useClearToastOnMove(tell, tellSeq, [editing, dayOpen, planOpen, folderOpen, settingsOpen, backupOpen, tagScreenOpen, helpOpen, tab]);
     /* フォルダの受け渡し（4.0.0〜）。of(記録 id) ＝ その記録が入っているフォルダ。add(名前) ＝ その場で作る（同じ名前があれば、それを返す） */
     const folderCtx = (0, react_1.useMemo)(() => {
         const by = new Map();
@@ -35952,7 +36078,9 @@ function AppMain() {
                     return;
                 const now = new Date().toISOString();
                 setFolders((prev) => prev.map((f) => (fs.has(f.id) ? { ...f, picked: Array.from(new Set([...(f.picked || []), ...recIds])), updatedAt: now } : f)));
+                tell(`${recIds.length}件をフォルダに追加しました`);
             },
+            tell,
             add: (name) => {
                 const n = String(name || "").trim();
                 if (!n)
@@ -36002,7 +36130,7 @@ function AppMain() {
                     } },
                     react_1.default.createElement(NeedBackupContext.Provider, { value: { need: needBackup, count: unsavedCount, backupAt } },
                         react_1.default.createElement(SyncUiContext.Provider, { value: syncUi },
-                        react_1.default.createElement(BothProviders, { actions: recordActions, folderv: folderCtx, planv: { plans: plans, toggle: (pid, tid) => changePlan(pid, (pl) => planToggle(pl, tid)), open: (pid) => setPlanOpen(pid) } },
+                        react_1.default.createElement(BothProviders, { actions: recordActions, folderv: folderCtx, planv: { plans: plans, tell, draftItem: putPlanItemDraft, dropItem: (id) => clearDraftOf(new Set(["pi:" + id])), resume: planResume, takeResume: () => setPlanResume(null), toggle: (pid, tid) => changePlan(pid, (pl) => planToggle(pl, tid)), open: (pid) => setPlanOpen(pid) } },
                             react_1.default.createElement("div", { className: "ft-shell bg-app font-sans text-neutral-900 ft-root "
                                     + (prefs.motion === false ? "ft-still " : "")
                                     + ("ft-font-" + (prefs.fontSize || "s")) },
@@ -36016,7 +36144,7 @@ function AppMain() {
                                     react_1.default.createElement("div", { className: "ft-col" },
                                         tab === "today" && (react_1.default.createElement(react_1.default.Fragment, null,
                                             react_1.default.createElement(TodayScreen, { onAdd: onFab, records: records, plans: plans, onOpenBackup: () => setBackupOpen(true), order: recOrderOf(prefs, "today"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "today", v)), onEdit: openEdit, onToggleItem: toggleItem, onOpenDay: (d) => setDayOpen(d), onOpenPlan: (p) => setPlanOpen(p.id), onAddScoped: addScoped, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, onViewDate: setViewDate, onSwapScoped: swapScoped, onSaveRecord: saveRecord, onNewInk: () => askInk({ ...emptyRecord("memo", viewDate || todayStr()) }), resetSig: todayReset }))),
-                                        tab === "find" && (react_1.default.createElement(FindScreen, { records: records, order: recOrderOf(prefs, "find"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "find", v)), onEdit: openEdit, onToggleItem: toggleItem, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, resetSig: tabReset.find || 0 })),
+                                        tab === "find" && (react_1.default.createElement(FindScreen, { records: records, order: recOrderOf(prefs, "find"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "find", v)), onEdit: openEditList, onToggleItem: toggleItem, onDeleteMany: deleteMany, onPin: togglePin, onSelecting: setSelecting, resetSig: tabReset.find || 0 })),
                                         tab === "note" && react_1.default.createElement(NoteScreen, { records: records, onOpen: (r) => setNoteOpen(r.id), onNew: () => askInk({ ...emptyRecord("memo", todayStr()) }) }),
                                         tab === "plan" && (react_1.default.createElement(PlanScreen, { plans: plans, records: records, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, sort: prefs.sortOrder, onSort: (v) => savePrefs((p) => ({ ...p, sortOrder: v })), onAdd: onFab, onSelecting: setSelecting, resetSig: tabReset.plan || 0 })),
                                         tab === "folder" && (react_1.default.createElement(FolderScreen, { folders: folders, records: records, plans: plans, onOpenPlan: (p) => setPlanOpen(p.id), onPinPlan: (pl) => changePlan(pl.id, (p) => ({ ...p, pinned: !p.pinned })), onChangePlan: changePlan, onDeletePlan: deletePlan, kind: folderKind, onKind: setFolderKind, onAdd: onFab, sort: prefs.folderSortOrder, onSort: (v) => savePrefs((p) => ({ ...p, folderSortOrder: v })), onPin: togglePinFolder, onOpen: (f) => setFolderOpen(f.id), onChange: changeFolder, onDelete: deleteFolder, onSelecting: setSelecting, resetSig: tabReset.folder || 0 }))))),
@@ -36039,7 +36167,11 @@ function AppMain() {
                                     footer: react_1.default.createElement("p", { className: "fs-body-sm font-bold text-neutral-500 tabular-nums" },
                                         "My\u624B\u5E33 v",
                                         APP_VERSION) }),
-                                draft && !editing && (react_1.default.createElement(DraftCard, { draft: draft, onResume: () => { if (draft.__ink) {
+                                draft && !editing && (react_1.default.createElement(DraftCard, { draft: draft, onResume: () => { if (draft.__plan) {
+                                            setPlanResume({ planId: draft.__plan, item: draft.__item });
+                                            setPlanOpen(draft.__plan);
+                                        }
+                                        else if (draft.__ink) {
                                             const { __ink, __existed, __fromDraft, ...rest } = draft;
                                             setInkNew(rest);
                                         }
@@ -36067,10 +36199,10 @@ function AppMain() {
                                             return;
                                         } setPutInFolder(null); startNew(k); }, onCancel: () => { setTypePick(false); setScoped(null); setInPlan(null); setInFolder(null); setPutInFolder(null); }, types: [...(putInFolder ? ["__put"] : []), ...(scoped ? SCOPED_TYPES : TYPES), "__ink"], labels: { __ink: "\u624B\u66F8\u304D", __put: "いまある記録を入れる" }, icons: { __ink: react_1.default.createElement(lucide_react_1.Pencil, { size: 22 }), __put: react_1.default.createElement(lucide_react_1.FolderPlus, { size: 22 }) }, colorKeys: { __ink: "memo", __put: FOLDER_TYPE } })),
                                 noteObj && react_1.default.createElement(InkEditor, { key: noteObj.id, initial: noteObj.ink, initialTitle: noteObj.title || "", onDelete: () => { const id = noteObj.id; setNoteOpen(null); deleteRecord(id); tell("削除しました"); }, onCancel: () => setNoteOpen(null), onDiscard: () => { clearDraftOf(new Set([noteObj.id])); setNoteOpen(null); }, onDraft: (o) => putInkDraft(noteObj, o), onDetail: async (o, t) => { if (o)
-                                        await saveInk(noteObj.id, noteObj, o.ink, o.png, { keepOpen: true }, t); const r = recordsRef.current.find((x) => x.id === noteObj.id) || noteObj; setNoteOpen(null); openEdit(r); }, onSave: ({ ink, png, title }) => { saveInk(noteObj.id, noteObj, ink, png, { keepOpen: true }, title); setNoteOpen(null); tell("保存しました"); } }),
+                                        await saveInk(noteObj.id, noteObj, o.ink, o.png, { keepOpen: true }, t); const r = recordsRef.current.find((x) => x.id === noteObj.id) || noteObj; setNoteOpen(null); openEdit(r); }, onSave: ({ ink, png, title }, close) => { saveInk(noteObj.id, noteObj, ink, png, { keepOpen: true }, title); close(() => { setNoteOpen(null); tell("書き直しました"); }); } }),
                                 inkAsk && react_1.default.createElement(NameDialog, { yomi: true, title: "新しいページ", placeholder: "タイトル", confirmLabel: "書く", onCancel: () => setInkAsk(null), onConfirm: (v) => { const b = inkAsk; setInkAsk(null); setInkNew({ ...b, title: v }); } }),
                                 inkNew && (react_1.default.createElement(InkEditor, { key: inkNew.id, initial: inkNew.ink || null, startDirty: !!(inkNew.ink && inkNew.ink.s && inkNew.ink.s.length), initialTitle: inkNew.title || "", onDraft: (o) => putInkDraft(inkNew, o), onDiscard: () => { clearDraftOf(new Set([inkNew.id])); setInkNew(null); }, onDelete: () => { const id = inkNew.id; setInkNew(null); deleteRecord(id); tell("削除しました"); }, onDetail: async (o, t) => { const base = inkNew; if (o)
-                                        await saveInk(base.id, base, o.ink, o.png, { keepOpen: true }, t); const r = recordsRef.current.find((x) => x.id === base.id) || { ...base, title: t }; setInkNew(null); openEdit(r); }, onCancel: () => setInkNew(null), onSave: ({ ink, png, title }) => { const base = inkNew; setInkNew(null); saveInk(base.id, base, ink, png, { keepOpen: true }, title); tell("保存しました"); } })),
+                                        await saveInk(base.id, base, o.ink, o.png, { keepOpen: true }, t); const r = recordsRef.current.find((x) => x.id === base.id) || { ...base, title: t }; setInkNew(null); openEdit(r); }, onCancel: () => setInkNew(null), onSave: ({ ink, png, title }, close) => { const base = inkNew, existed = recordsRef.current.some((r) => r.id === base.id); saveInk(base.id, base, ink, png, { keepOpen: true }, title); close(() => { setInkNew(null); tell(existed ? "書き直しました" : "記録しました"); }); } })),
                                 addPlanOpen && (react_1.default.createElement(NameIconSheet, { title: planKind === "list" ? "コレクションを追加" : "計画を追加", confirmLabel: "\u4F5C\u6210", presets: true, photo: true, placeholder: planKind === "list" ? "行きたい場所／見たいアニメ など" : "資格をとる／体づくり など", fallback: react_1.default.createElement(planKind === "list" ? lucide_react_1.ListTodo : lucide_react_1.Target, { size: 28 }), onCancel: () => setAddPlanOpen(false), onSave: (n, ic, col) => { addPlan(null, n, ic, col); setAddPlanOpen(false); } })),
                                 folderAdd && react_1.default.createElement(TypePickSheet, { title: "追加", types: ["__folder", "__coll"], labels: { __folder: "フォルダ", __coll: "コレクション" }, icons: { __folder: react_1.default.createElement(lucide_react_1.Folder, { size: 22 }), __coll: react_1.default.createElement(lucide_react_1.ListTodo, { size: 22 }) }, colorKeys: { __folder: FOLDER_TYPE, __coll: PLAN_TYPE }, onCancel: () => setFolderAdd(false), onPick: (k) => { setFolderAdd(false); if (k === "__coll") {
                                         setPlanKind("list");
@@ -36105,8 +36237,8 @@ function AppMain() {
                                         }
                                         setInPlan(pl.id);
                                         setTypePick(true);
-                                    }, onEditRecord: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
-                                folderObj && (react_1.default.createElement(FolderDetail, { folder: folderObj, records: records, order: recOrderOf(prefs, "folder"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "folder", v)), onClose: () => setFolderOpen(null), onChange: changeFolder, onDelete: deleteFolder, onAddRecord: (f, onPut) => { setInFolder(f.id); setPutInFolder(onPut ? () => onPut : null); setTypePick(true); }, onEditRecord: openEdit, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
+                                    }, onEditRecord: openEditList, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
+                                folderObj && (react_1.default.createElement(FolderDetail, { folder: folderObj, records: records, order: recOrderOf(prefs, "folder"), onOrder: (v) => savePrefs((p) => setRecOrder(p, "folder", v)), onClose: () => setFolderOpen(null), onChange: changeFolder, onDelete: deleteFolder, onAddRecord: (f, onPut) => { setInFolder(f.id); setPutInFolder(onPut ? () => onPut : null); setTypePick(true); }, onEditRecord: openEditList, onToggleItem: toggleItem, onPin: togglePin, onDeleteMany: deleteMany })),
                                 settingsOpen && react_1.default.createElement(SettingsScreen, { prefs: prefs, onSave: savePrefs, onClose: () => setSettingsOpen(false), zIndex: menuLift["settings"] }),
                                 tagScreenOpen && (react_1.default.createElement(TagManageScreen, { tags: knownTags, records: records, onMove: moveTag, onReorder: setTagMaster, onAdd: addTagToMaster, onRename: renameTag, onDelete: deleteTag, onClose: () => setTagScreenOpen(false), zIndex: menuLift["tags"] })),
                                 backupOpen && (react_1.default.createElement(BackupScreen, { data: { records, plans, kinds, folders, tags: tagMaster, prefs }, zIndex: menuLift["backup"], onClose: () => setBackupOpen(false), onRestore: restore, needBackup: needBackup, backupAt: backupAt, unsavedCount: unsavedCount, onBackedUp: () => {
