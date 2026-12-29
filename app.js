@@ -19692,6 +19692,32 @@ function TextInput(props) { return react_1.default.createElement("input", { ...p
 /* bare ＝ 枠なしの書き味。メモ本文のように、紙に書くように使う欄で使う。
    **枠を消すのに border-0 を足さないこと。** もとの枠の指定と重なって
    どちらが勝つか分からなくなるので、はじめから付けない形にしてある */
+/* 欄の高さを中身に合わせる（11.8.1〜。TextArea・AutoText・NoteField で共通。**欄ごとに書き分けないこと**）。
+   ・測るには一度縮めるが、そのあいだ親の箱の高さを止めておく。止めないと画面ぜんたいが一瞬短くなり、送り位置がずれる
+     （AutoText・NoteField は、ずれた位置を戻してもいなかった）
+   ・枠線のぶん（offsetHeight − clientHeight）を足す。足さないと中身より 2px 低くなり、打つたびに欄の中の字が上下に動く */
+function fitTextHeight(el) {
+    if (!el)
+        return;
+    const holders = [];
+    for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p.scrollHeight > p.clientHeight + 1)
+            holders.push([p, p.scrollTop]);
+    }
+    const winY = window.scrollY;
+    const box = el.parentElement;
+    const keep = box ? box.style.minHeight : "";
+    if (box)
+        box.style.minHeight = box.offsetHeight + "px";
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + (el.offsetHeight - el.clientHeight) + "px";
+    if (box)
+        box.style.minHeight = keep;
+    holders.forEach(([p, top]) => { if (p.scrollTop !== top)
+        p.scrollTop = top; });
+    if (window.scrollY !== winY)
+        window.scrollTo(0, winY);
+}
 function TextArea({ value, onChange, className, minRows, bare, ...rest }) {
     const ref = (0, react_1.useRef)(null);
     /* いまの高さを、どの中身で測ったか。同じ中身で二度測らない（2.28.0〜） */
@@ -19725,21 +19751,10 @@ function TextArea({ value, onChange, className, minRows, bare, ...rest }) {
         if (!mayShrink) {
             const sh = el.scrollHeight;
             if (sh > el.clientHeight)
-                el.style.height = sh + "px";
+                el.style.height = sh + (el.offsetHeight - el.clientHeight) + "px";
             return;
         }
-        const holders = [];
-        for (let p = el.parentElement; p; p = p.parentElement) {
-            if (p.scrollHeight > p.clientHeight + 1)
-                holders.push([p, p.scrollTop]);
-        }
-        const winY = typeof window !== "undefined" ? window.scrollY : 0;
-        el.style.height = "auto";
-        el.style.height = el.scrollHeight + "px";
-        holders.forEach(([p, top]) => { if (p.scrollTop !== top)
-            p.scrollTop = top; });
-        if (typeof window !== "undefined" && window.scrollY !== winY)
-            window.scrollTo(0, winY);
+        fitTextHeight(el);
     };
     (0, react_1.useLayoutEffect)(() => { resize(); }, [value]);
     const style = minRows ? { minHeight: `${minRows * 1.7 + 1.5}em` } : undefined;
@@ -20440,7 +20455,7 @@ function useLockBackground() {
    ・go(el)            … キーボードを出したまま、別の欄へ移る（Enter で次へ）
    ・reveal(el)        … 打っている欄が、キーボードと上の帯に隠れないように送る */
 const ftKb = { prime: () => { }, primed: () => false, adopt: () => { }, go: (el) => { if (el)
-        el.focus(); }, reveal: () => { } };
+        el.focus(); }, reveal: () => { }, keep: () => { } };
 const IS_IPHONE = typeof navigator !== "undefined" && /iPhone|iPod/.test(navigator.userAgent || "");
 /* キーボードのすぐ上の帯（KbBar）の高さ。**GLOBAL_CSS の .ft-kbbar と同じ値にすること** */
 const KBBAR_H = 56;
@@ -20520,7 +20535,12 @@ const KBBAR_H = 56;
        下のボタンの帯や下タブがまん中に来る）、ずれ直し（healOnce）は上端の数を「ずれ」と見て 1px 送っては戻すをくり返した（画面が激しく上下）。
        高さが 100px より小さいときは「測れていない」とみなし、高さはレイアウトの高さ、上端は 0 として扱う */
     const vvOk = () => vv.height >= 100;
-    const vH = () => (vvOk() ? vv.height : layoutHeight());
+    /* 11.8.1〜 打っている最中に高さが測れない（0 のまま）とき、iPhone では「覚えている高さのキーボードが出ている」とみなす。
+       「キーボードなし」とみなすと、1.5 秒後に空けた場所を外してしまい、Enter のたびに空けては外すをくり返す。
+       打っている行もキーボードの裏へ入り、iPhone が画面ごと送ろうとして、こちらの引き戻しと取り合う（画面が上下に動く）。
+       見えない入力欄のあいだ（pending・proxy）は数えないこと。キーボードが出る前に本物へ移してしまう（10.24.0） */
+    const blindKb = () => !vvOk() && IS_IPHONE && !pending && kbKnown() && isTyping(document.activeElement) && !isProxy(document.activeElement);
+    const vH = () => (vvOk() ? vv.height : blindKb() ? layoutHeight() - guessKb() : layoutHeight());
     const vTop = () => (vvOk() ? (vv.offsetTop || 0) : 0);
     const guessKb = () => {
         const m = Number(kbMem[orient()]);
@@ -20823,6 +20843,32 @@ const KBBAR_H = 56;
         }
     };
     /* 押した欄の下端（持ち上げの目安）。押した行がわかっていれば、その行まで（caretAt の説明） */
+    /* 先に空けておく場所。キーボードがもう出ていれば、測った高さそのもの（覚えている値と数px違うと、押すたびに揺れる。11.8.1〜） */
+    const reserveFor = () => (rawKb() >= 60 ? rawKb() : Math.max(shown > 0 ? shown : 0, guessKb()));
+    /* 打っている欄の「見えていてほしい下端」（11.8.1〜）。背の高い textarea では、欄の下端ではなくカーソルのある行の下端。
+       **欄の下端で合わせないこと。** 折り返した長い行の上のほうを直すと、1字打っただけで行ぜんたいが上へ跳んだ */
+    const typedBottom = (el) => {
+        const r = el.getBoundingClientRect();
+        if (el.tagName !== "TEXTAREA" || document.activeElement !== el || el.scrollHeight > el.clientHeight + 4)
+            return r.bottom;
+        const cs = getComputedStyle(el);
+        const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 16) * 1.5;
+        const v = el.value || "", at = el.selectionEnd;
+        if (r.height < lh * 2.5 || at == null || at >= v.length)
+            return r.bottom;
+        const m = document.createElement("div");
+        MIRROR_PROPS.forEach((k) => { m.style[k] = cs[k]; });
+        Object.assign(m.style, { position: "fixed", left: "0px", top: "0px", width: el.offsetWidth + "px", height: "auto", boxSizing: "border-box",
+            margin: "0", visibility: "hidden", pointerEvents: "none", zIndex: "-1", whiteSpace: "pre-wrap" });
+        const mark = document.createElement("span");
+        mark.textContent = "\u200b";
+        m.append(v.slice(0, at), mark, v.slice(at));
+        document.body.appendChild(m);
+        const b = mark.getBoundingClientRect();
+        const y = (b.top + b.bottom) / 2 - m.getBoundingClientRect().top + lh / 2;
+        m.remove();
+        return Math.min(r.bottom, r.top + y + (parseFloat(cs.paddingBottom) || 0));
+    };
     const fieldBottom = (p) => {
         const r = p.el.getBoundingClientRect();
         const c = p.caret;
@@ -20871,8 +20917,15 @@ const KBBAR_H = 56;
             liftedBoxes.delete(box);
         box.__ftLiftT = setTimeout(() => { box.style.transition = ""; }, (ms || 0) + 40);
     };
+    /* 紙が動いている途中なら、止まる所までの残り（画面の座標。上へ動くなら負）。11.8.1〜
+       **動いている途中の位置をそのまま使わないこと。** 持ち上げすぎて、また下がる */
+    const sheetRest = (box) => {
+        const t = getComputedStyle(box).transform;
+        const now = !t || t === "none" ? 0 : new DOMMatrixReadOnly(t).m42;
+        return -(box.__ftLiftY || 0) - now;
+    };
     const sheetCap = (box) => {
-        const natTop = box.getBoundingClientRect().top + (box.__ftLiftY || 0);
+        const natTop = box.getBoundingClientRect().top + sheetRest(box) + (box.__ftLiftY || 0);
         return Math.max(0, natTop - safeTop() - 8);
     };
     const lowerSheets = () => { [...liftedBoxes].forEach((b) => { if (b.isConnected)
@@ -21461,7 +21514,7 @@ const KBBAR_H = 56;
             && fieldBottom({ el, caret }) + GAP + barOf(el) + KB_DIRECT_PAD <= layoutHeight() - guessKb()) {
             setCtx(c);
             if (c !== "sheet")
-                setReserve(Math.max(shown > 0 ? shown : 0, guessKb()));
+                setReserve(reserveFor());
             try {
                 el.focus({ preventScroll: true });
             }
@@ -21479,7 +21532,7 @@ const KBBAR_H = 56;
         setCtx(c);
         /* 送れる余地を先に足す（見た目は動かない）。持ち上げるときに送る先になる */
         if (c !== "sheet")
-            setReserve(Math.max(shown > 0 ? shown : 0, guessKb()));
+            setReserve(reserveFor());
         const proxy = makeProxy(el);
         showRing(el);
         try {
@@ -21566,7 +21619,7 @@ const KBBAR_H = 56;
             const c = ctxOf(el);
             setCtx(c);
             if (c !== "sheet")
-                setReserve(Math.max(shown > 0 ? shown : 0, guessKb()));
+                setReserve(reserveFor());
             showRing(el);
             /* 背の高い欄（メモの本文）は、1行めが見えれば足りる */
             const caret = el.tagName === "TEXTAREA" ? { pos: (el.value || "").length, lineBottom: 32, padB: 0 } : null;
@@ -21581,10 +21634,13 @@ const KBBAR_H = 56;
     };
     /* 打っている欄の下端を、キーボードと上の帯より上へ（全画面だけ） */
     ftKb.reveal = (el) => {
+        /* 持ち上げている途中は送らない（終わったあとで合う） */
+        if (pending)
+            return;
         if (!el || (rawKb() < 60 && !layoutShrunk()) || ctxOf(el) !== "overlay")
             return;
         const sc = scrollerOf(el, el.closest("[data-ft-overlay]"));
-        const need = Math.ceil(el.getBoundingClientRect().bottom + GAP + barOf(el) - kbTopNow());
+        const need = Math.ceil(typedBottom(el) + GAP + barOf(el) - kbTopNow());
         if (sc && need > 0)
             sc.scrollTop += need;
     };
@@ -21606,7 +21662,11 @@ const KBBAR_H = 56;
         catch (e) { }
     };
     /* ---- キーボードの ^ v で移ったとき・見込みと違ったとき：隠れているぶんだけ合わせる ---- */
-    const adjustFor = (el) => {
+    /* stay ＝ 紙を下ろさない（11.8.1〜）。別の行へ移ったとき・字を打ったときは、かならず付けること。
+       付けないと、上のほうの行を押すたびに紙が下がり、下のほうの行を押すと上がる ──「押すたびに画面が上下する」の正体。
+       下ろすのは、キーボードの高さが本当に大きく変わったときだけ（SHEET_LOWER。変換候補の帯の出入り・見込みの余り KB_EARLY_PAD では動かさない） */
+    const SHEET_LOWER = 60;
+    const adjustFor = (el, stay) => {
         if (!el || !isTyping(el) || isProxy(el) || pending)
             return;
         if (rawKb() < 60 && !layoutShrunk())
@@ -21615,13 +21675,22 @@ const KBBAR_H = 56;
         /* 全画面の textarea は iOS にまかせる（送り場はキーボードの上端で終わっている） */
         if (c === "overlay" && el.tagName === "TEXTAREA")
             return;
-        const need = Math.ceil(el.getBoundingClientRect().bottom + GAP + (c === "overlay" ? barOf(el) : 0) - (vH() + vTop()));
+        let need = Math.ceil(typedBottom(el) + GAP + (c === "overlay" ? barOf(el) : 0) - (vH() + vTop()));
         if (c === "sheet") {
             const box = sheetBoxOf(el);
-            if (!box || Math.abs(need) < 2)
+            if (!box)
+                return;
+            need = Math.ceil(need + sheetRest(box));
+            if (need < 2 && (stay || need > -SHEET_LOWER))
                 return;
             const cur = box.__ftLiftY || 0;
-            setSheetY(box, Math.max(0, Math.min(sheetCap(box), cur + need)), KB_UP_MS, KB_EASE_UP);
+            const target = Math.max(0, Math.min(sheetCap(box), cur + need));
+            setSheetY(box, target, KB_UP_MS, KB_EASE_UP);
+            /* 上がりきらないぶんは、紙の中を送る */
+            const rem = need - (target - cur);
+            const isc = need > 0 && rem > 1 ? scrollerOf(el, box) : null;
+            if (isc)
+                isc.scrollTop += rem;
             return;
         }
         if (need <= 1)
@@ -21655,6 +21724,20 @@ const KBBAR_H = 56;
         });
         sheetMo.observe(document.body, { childList: true, subtree: true });
     };
+    /* 紙の中で、字を打って行が伸びた・Enter で1件ふえたとき、打っている欄がキーボードの裏へ入らないようにする（11.8.1〜）。
+       全画面は ChecklistEditor の reveal と iOS にまかせる */
+    ftKb.keep = (el) => { if (el && document.activeElement === el && ctxOf(el) === "sheet")
+        adjustFor(el, true); };
+    let keepRaf = 0;
+    const keepSoon = (e) => {
+        const t = e.target;
+        if (!coarse() || !isTyping(t) || isProxy(t) || ctxOf(t) !== "sheet" || (e.type === "keydown" && e.key !== "Enter"))
+            return;
+        cancelAnimationFrame(keepRaf);
+        keepRaf = requestAnimationFrame(() => ftKb.keep(document.activeElement));
+    };
+    document.addEventListener("input", keepSoon, true);
+    document.addEventListener("keydown", keepSoon, true);
     let baseH = 0;
     /* 最後に合わせたキーボードの高さ。**高さが変わったときだけ**合わせ直す（2.16.7〜）。
        見える窓が指で動いただけ（visualViewport の scroll）で合わせ直すと、紙が指について動いて崩れた */
@@ -21674,7 +21757,10 @@ const KBBAR_H = 56;
         /* キーボードの知らせが来ない iPad（noKbNow）では、場所を空けない（空けても知らせが来ず、1.5 秒後に外れるだけ） */
         if (ctx !== "sheet" && shown <= 0 && !noKbNow())
             setReserve(guessKb());
-        adjustFor(t);
+        /* 別の欄へ移っただけで、紙を下ろさないこと（11.8.1〜。adjustFor の説明） */
+        adjustFor(t, true);
+        if (blindKb())
+            measure();
         clearTimeout(settle);
         settle = setTimeout(() => {
             if (rawKb() < 60 && !layoutShrunk() && !pending) {
@@ -30705,7 +30791,9 @@ html[data-ft-kb] [data-ft-overlay] .flex-1.overflow-y-auto::after { content: "";
 html[data-ft-kb][data-ft-kbctx="page"] body { padding-bottom: var(--ft-kb, 0px); }
 html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col { padding-bottom: var(--ft-kb, 0px); }
 html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col > .flex-1.overflow-y-auto ~ .shrink-0 { position: absolute; left: 0; right: 0; bottom: 0; }
-html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col > .flex-1.overflow-y-auto::after { height: var(--ft-kbfoot, 0px); }
+html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col > .flex-1.overflow-y-auto::after { content: ""; display: block; flex-shrink: 0; pointer-events: none; height: var(--ft-kbfoot, 0px); }
+/* ↑ content・display もここに書くこと（11.8.1〜）。閉じるときは data-ft-kb が data-ft-kbfix より1こま先に外れるので、
+   上の行だけにたよると、そのこまだけ下のボタンのぶんの空きが消え、いちばん下にいたとき画面が一度下がって戻る */
 /* キーボードのすぐ上の帯（11.4.0〜。KbBar、iPhone だけ）。
    送り場のすぐ下にふつうに並ぶ1段。キーボードが出きって外わくの下に余白（--ft-kb）が付いたときだけ出すので、ちょうどキーボードの上に乗る。
    ・❌ position: fixed や、キーボードの高さからの計算で置かないこと（ずれる・まん中に写る）
@@ -33147,8 +33235,7 @@ function TaskSquares({ todo, color, small }) {
    Enter は改行にせず、欄を離れる（決める） */
 function AutoText({ value, onChange, onBlur, className, placeholder, label, stay, inputRef, onEnter, auto }) {
     const ref = (0, react_1.useRef)(null);
-    const fit = () => { const el = ref.current; if (!el)
-        return; el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; };
+    const fit = () => fitTextHeight(ref.current);
     (0, react_1.useLayoutEffect)(fit, [value]);
     (0, react_1.useEffect)(() => {
         if (typeof ResizeObserver === "undefined" || !ref.current)
@@ -33170,17 +33257,16 @@ function AutoText({ value, onChange, onBlur, className, placeholder, label, stay
                     e.target.blur();
             } } });
 }
-/* 紙の中の入力欄に触れたら、その欄を紙のまん中あたりへ送る（7.1.0〜）。
-   行の紙の下のほうにある「足す欄」が、キーボードの裏に隠れて、打った字が見えなかった */
+/* 紙の中の入力欄に触れたあと、キーボードの裏に残っていたら見える所へ出す（7.1.0〜、11.8.1 で直した）。
+   **ここで別の目安（「下から 90px」など）で送らないこと。** 11.8.0 までは、紙の持ち上げ（adjustFor。キーボードの 12px 上）と
+   目安が違ったため、紙が上がりきったあとに中身だけがさらに 118px 送られ、次の行を押すと紙がそのぶん下がっていた */
 if (typeof document !== "undefined")
     document.addEventListener("focusin", (e) => {
         const t = e.target;
         const body = t && t.closest ? t.closest(".ft-sheet-body") : null;
         if (!body || !(t.tagName === "INPUT" || t.tagName === "TEXTAREA"))
             return;
-        const go = () => { if (document.activeElement !== t)
-            return; const vv = window.visualViewport; const lim = (vv && vv.height >= 100 ? vv.height + vv.offsetTop : window.innerHeight) - 90; const r = t.getBoundingClientRect(); if (r.bottom > lim)
-            body.scrollTop += r.bottom - lim + 40; };
+        const go = () => ftKb.keep(t);
         setTimeout(go, 350);
         setTimeout(go, 800);
     }, true);
@@ -33258,8 +33344,7 @@ function NoteField({ value, onChange, h, onH, placeholder = "メモ", className,
     const bodyRef = (0, react_1.useRef)(null);
     const boxRef = (0, react_1.useRef)(null);
     const [liveH, setLiveH] = (0, react_1.useState)(null);
-    const fit = (el) => { if (!el)
-        return; el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; };
+    const fit = fitTextHeight;
     (0, react_1.useLayoutEffect)(() => { fit(headRef.current); fit(bodyRef.current); }, [v]);
     (0, react_1.useEffect)(() => { if (auto && headRef.current)
         try {
