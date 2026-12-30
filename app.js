@@ -19704,7 +19704,7 @@ function fitTextHeight(el) {
         if (p.scrollHeight > p.clientHeight + 1)
             holders.push([p, p.scrollTop]);
     }
-    const winY = window.scrollY;
+    const winY = pageY();
     const box = el.parentElement;
     const keep = box ? box.style.minHeight : "";
     if (box)
@@ -19715,8 +19715,8 @@ function fitTextHeight(el) {
         box.style.minHeight = keep;
     holders.forEach(([p, top]) => { if (p.scrollTop !== top)
         p.scrollTop = top; });
-    if (window.scrollY !== winY)
-        window.scrollTo(0, winY);
+    if (pageY() !== winY)
+        pageTo(winY);
 }
 function TextArea({ value, onChange, className, minRows, bare, ...rest }) {
     const ref = (0, react_1.useRef)(null);
@@ -20360,6 +20360,114 @@ function PillTabs({ tabs, value, onChange, onCanvas, className = "", sm }) {
             t.count !== undefined && (react_1.default.createElement("span", { className: "fs-caption tabular-nums " + (on ? "text-th-800" : "text-th-800/60") }, t.count))));
     })));
 }
+/* ============================================================
+   下タブの画面（ページ）の送り位置（11.8.2〜）
+   **window.scrollY / window.scrollTo をじかに書かないこと。** かならず pageY / pageTo を使う。
+   ふだんはページ（window）ごと送る。iPhone の「見える窓」がこわれたとき（下の installPageBox）だけ、
+   .ft-page の中で送る形（html[data-ft-inner]）へ切り替わり、送り位置は .ft-page の scrollTop になる
+   ============================================================ */
+const pageBox = () => (document.documentElement.hasAttribute("data-ft-inner") ? document.querySelector(".ft-page") : null);
+const pageY = () => { const b = pageBox(); return b ? b.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0); };
+const pageTo = (y) => { const b = pageBox(); if (b)
+    b.scrollTop = y;
+else
+    window.scrollTo(0, y); };
+const pageMax = () => { const b = pageBox(); return Math.max(0, b ? b.scrollHeight - b.clientHeight
+    : document.documentElement.scrollHeight - Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0)); };
+/* scroll の知らせが「ページの送り」か（capture で受けると、中の送り場のぶんも届くため） */
+const isPageScroll = (e) => { const t = e && e.target; return !t || t === document || t === window || t === document.documentElement || t === document.body || t === pageBox(); };
+/* ============================================================
+   見出し・下タブ・右下の＋が、送ったぶんだけ上へずれる（11.8.2〜）
+   ------------------------------------------------------------
+   起きていたこと：iPhone（ホーム画面から開く）で、裏から戻ったあと・キーボードを閉じたあとなどに
+   「見える窓」（visualViewport）の状態がこわれる（高さが 0 のまま／上端 offsetTop が 0 に戻らない）。
+   fixed の部品は「レイアウトの窓」に留まるが、こわれているあいだはページを送ってもレイアウトの窓が付いてこないので、
+   fixed の部品がぜんぶ、送ったぶん（＝offsetTop）だけ上へずれて描かれる。iOS 側の不具合で、こちらから状態は直せない
+   （index.html の「見える窓の直し」は直すことを試すだけで、効かないことがあった）。
+   直し：こわれているのに気づいたら、同じ位置のまま、.ft-page の中で送る形へ切り替える。
+   ページ（window）が送られなければ offsetTop は 0 のままなので、ずれようがない。
+   ・**ふだんからこの形にしないこと。** 画面ぜんたいを高さの決まった箱にすると、端末によって下のはしが食い違う（GLOBAL_CSS の .ft-shell の説明）
+   ・切り替えたら、アプリを開き直すまで戻さない（行き来すると画面が跳ぶ）
+   ・入力中（キーボードが出ているあいだ）・指が触れているあいだの「ずれ」では切り替えない。跳ね返り・キーボードでも offsetTop は動く
+   ============================================================ */
+(function installPageBox() {
+    if (typeof window === "undefined" || typeof document === "undefined")
+        return;
+    const vv = window.visualViewport;
+    if (!vv)
+        return;
+    const root = document.documentElement;
+    const typing = () => { const a = document.activeElement; return !!(a && (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "SELECT"
+        || (a.tagName === "INPUT" && !FT_NO_KB_TYPES[(a.type || "text").toLowerCase()]))); };
+    /* 高さが測れない。ふつうの画面ではありえない値なので、すぐ切り替えてよい（送る前に気づければ、一度もずれない） */
+    const dead = () => vv.height < 100 && (window.innerHeight || 0) >= 300;
+    /* 上端が 0 に戻っていない。拡大しているあいだは、ずれていてあたりまえ */
+    const shifted = () => (vv.offsetTop || 0) > 1 && Math.abs((vv.scale || 1) - 1) < 0.01;
+    const isOn = () => root.hasAttribute("data-ft-inner");
+    const enter = (why) => {
+        const page = document.querySelector(".ft-page");
+        if (isOn() || !page)
+            return;
+        /* こわれているあいだは scrollY が 0 のまま、送ったぶんが offsetTop にだけ出ることがある。大きいほうが、いま見えている位置 */
+        const y = Math.max(window.scrollY || 0, root.scrollTop || 0, vv.pageTop || 0);
+        root.setAttribute("data-ft-inner", "");
+        /* 紙・全画面が開いているあいだなら、留めておく位置も合わせる（合わせないと、古い位置へ引き戻される） */
+        if (overlayCount > 0)
+            overlayLockY = y;
+        page.scrollTop = y;
+        window.scrollTo(0, 0);
+        if (window.__mtDiagLog)
+            window.__mtDiagLog("箱の中で送る形へ(" + why + ") y=" + Math.round(y) + " vv=" + Math.round(vv.height) + "/" + Math.round(vv.offsetTop || 0));
+    };
+    let touching = false, quietAt = 0, raf = 0, timer = 0, seen = 0;
+    const checkDead = () => {
+        if (raf || isOn() || !dead() || typing() || document.visibilityState !== "visible")
+            return;
+        /* 1こまだけの値では決めない */
+        raf = requestAnimationFrame(() => { raf = 0; if (dead() && !typing())
+            enter("高さ0"); });
+    };
+    /* 落ち着いてから（指を離して 0.9 秒、跳ね返りが終わってから）2回続けてずれていたら、戻らないとみなす */
+    const checkShift = () => {
+        timer = 0;
+        if (isOn())
+            return;
+        checkDead();
+        if (!shifted() || document.visibilityState !== "visible") {
+            seen = 0;
+            return;
+        }
+        if (typing() || touching || Date.now() < quietAt)
+            seen = 0;
+        else if (++seen >= 2) {
+            enter("上端のずれ");
+            return;
+        }
+        /* 打っているあいだは待たない（focusout でまた見る） */
+        if (!typing())
+            timer = setTimeout(checkShift, 300);
+    };
+    const look = () => {
+        if (isOn())
+            return;
+        checkDead();
+        if (!timer && shifted())
+            timer = setTimeout(checkShift, 300);
+    };
+    const quiet = () => { quietAt = Date.now() + 900; };
+    const onTouch = (e) => { touching = !!(e.touches && e.touches.length); quiet(); look(); };
+    ["touchstart", "touchend", "touchcancel"].forEach((ev) => document.addEventListener(ev, onTouch, { passive: true, capture: true }));
+    window.addEventListener("scroll", () => { quiet(); look(); }, { passive: true });
+    vv.addEventListener("resize", look);
+    vv.addEventListener("scroll", look);
+    const later = (list) => list.forEach((ms) => setTimeout(look, ms));
+    document.addEventListener("focusout", () => later([50, 500, 1500]), true);
+    document.addEventListener("visibilitychange", () => { touching = false; if (document.visibilityState === "visible")
+        later([0, 100, 300, 1000]); });
+    window.addEventListener("pageshow", () => later([100, 300, 1000]));
+    window.addEventListener("orientationchange", () => later([500, 1200]));
+    later([800, 1500, 3000]);
+})();
 /* 重なる画面が開いているあいだ、うしろの画面を動かないようにする。
    何枚か重なることがあるので、枚数を数えて最後の1枚が閉じたときだけ元に戻す。
    **戻し忘れると、以後どの画面も動かせなくなる。**
@@ -20394,9 +20502,11 @@ function useLockBackground() {
             return undefined;
         const body = document.body;
         if (overlayCount === 0) {
-            overlayLockY = window.scrollY || document.documentElement.scrollTop || 0;
+            overlayLockY = pageY();
             overlayPrevOverflow = body.style.overflow || "";
             body.style.overflow = "hidden";
+            /* 箱の中で送る形（data-ft-inner）では、body ではなく .ft-page を留める（GLOBAL_CSS） */
+            document.documentElement.setAttribute("data-ft-lock", "");
             /* **1px の遊びを持たせること。** ぴったり比べると、慣性の最後のひとこまでも
                引き戻しが走り、指を離した瞬間に画面が小さく震える */
             overlayPin = () => {
@@ -20404,11 +20514,12 @@ function useLockBackground() {
                    紙で打っているあいだに指を動かすと、うしろの一覧が送られていた。
                    2.16.6 から iOS がキーボードのために画面を送ることはない（installKeyboardInset が、
                    本物の入力欄にはキーボードより上でしかフォーカスを入れない）ので、取り合いは起きない */
-                const y = window.scrollY || document.documentElement.scrollTop || 0;
+                const y = pageY();
                 if (Math.abs(y - overlayLockY) > 1)
-                    window.scrollTo(0, overlayLockY);
+                    pageTo(overlayLockY);
             };
-            window.addEventListener("scroll", overlayPin, { passive: true });
+            /* capture：.ft-page の scroll は window まで上がってこない */
+            window.addEventListener("scroll", overlayPin, { passive: true, capture: true });
             /* ❌ visualViewport の resize で引き戻さないこと（2.17.0〜）。キーボードの出入りそのものに反応して、
                上の揺れを起こしていた */
         }
@@ -20418,12 +20529,13 @@ function useLockBackground() {
             if (overlayCount <= 0) {
                 overlayCount = 0;
                 body.style.overflow = overlayPrevOverflow;
+                document.documentElement.removeAttribute("data-ft-lock");
                 if (overlayPin) {
-                    window.removeEventListener("scroll", overlayPin);
+                    window.removeEventListener("scroll", overlayPin, { capture: true });
                     overlayPin = null;
                 }
                 /* 留めていたあいだの位置へ戻す。**戻さないと一覧がいちばん上へ跳ぶ** */
-                window.scrollTo(0, overlayLockY);
+                pageTo(overlayLockY);
             }
         };
     }, []);
@@ -20963,20 +21075,20 @@ const KBBAR_H = 56;
     let pageAnim = 0;
     const scrollPageBy = (dy, ms) => {
         cancelAnimationFrame(pageAnim);
-        const from = window.scrollY || document.documentElement.scrollTop || 0;
-        const max = Math.max(0, document.documentElement.scrollHeight - layoutHeight());
+        const from = pageY();
+        const max = pageMax();
         const to = Math.max(0, Math.min(max, from + dy));
         if (Math.abs(to - from) < 1)
             return;
         if (!ms || !motionOn()) {
-            window.scrollTo(0, to);
+            pageTo(to);
             return;
         }
         const t0 = performance.now();
         const ease = (t) => 1 - Math.pow(1 - t, 4);
         const step = (now) => {
             const t = Math.min(1, (now - t0) / ms);
-            window.scrollTo(0, Math.round(from + (to - from) * ease(t)));
+            pageTo(Math.round(from + (to - from) * ease(t)));
             if (t < 1)
                 pageAnim = requestAnimationFrame(step);
         };
@@ -21144,9 +21256,9 @@ const KBBAR_H = 56;
             if (o[0].scrollLeft !== o[2])
                 o[0].scrollLeft = o[2];
         }
-        const y = window.scrollY || document.documentElement.scrollTop || 0;
+        const y = pageY();
         if (Math.abs(y - g.sy) > 1)
-            window.scrollTo(0, g.sy);
+            pageTo(g.sy);
     };
     /* 紙の外がわにある「動きうる箱」と、そのときの位置を控える。
        **数は多くない**（紙を開いた画面の送り場くらい）ので、指が降りるたびに数えてよい */
@@ -21265,7 +21377,7 @@ const KBBAR_H = 56;
             /* 字を打つところ（計画名・フォルダ名・さがす欄など）から始まった指か */
             field: t.closest("input, textarea, [contenteditable='true']"),
             /* 指を置いた時点の送り位置。ここへ引き戻す */
-            sy: window.scrollY || document.documentElement.scrollTop || 0,
+            sy: pageY(),
             outs: tgOuters(wrap),
             /* キーボードが出ているか（出かかっている・こちらで出している途中も含む）。出ていれば送りはこちらで行う */
             kb: kbUp(), x0: p.clientX, y0: p.clientY, drag: false, ax: "", sc: null, v: 0, at: 0,
@@ -21837,9 +21949,9 @@ const KBBAR_H = 56;
             setCtx("");
         });
         if (overlayCount > 0) {
-            const y = window.scrollY || document.documentElement.scrollTop || 0;
+            const y = pageY();
             if (Math.abs(y - overlayLockY) > 1)
-                window.scrollTo(0, overlayLockY);
+                pageTo(overlayLockY);
         }
         /* iOS がキーボードを閉じたあと、画面の高さを古いまま（短いまま）にしていることがある。
            1px 送って戻し、画面の大きさを測り直させる（9.0.0〜） */
@@ -22106,7 +22218,8 @@ const KBBAR_H = 56;
     document.addEventListener("touchstart", bumpBounce, { passive: true, capture: true });
     document.addEventListener("touchmove", bumpBounce, { passive: true, capture: true });
     document.addEventListener("touchend", bumpBounce, { passive: true, capture: true });
-    window.addEventListener("scroll", bumpBounce, { passive: true });
+    window.addEventListener("scroll", (e) => { if (isPageScroll(e))
+        bumpBounce(); }, { passive: true, capture: true });
     const stuckNow = () => {
         if (pending || isTyping(document.activeElement))
             return false;
@@ -22342,7 +22455,7 @@ function smoothScrollToTop() {
         wm.scrollTo({ top: 0, behavior: document.querySelector(".ft-still") || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) ? "auto" : "smooth" });
     if (smoothTopCancel)
         smoothTopCancel();
-    const from = window.scrollY || document.documentElement.scrollTop || 0;
+    const from = pageY();
     if (from <= 0)
         return;
     let still = false;
@@ -22352,7 +22465,7 @@ function smoothScrollToTop() {
     }
     catch (e) { /* noop */ }
     if (still) {
-        window.scrollTo(0, 0);
+        pageTo(0);
         return;
     }
     /* 近いときは短く、遠くても長く待たせない（280〜560ms） */
@@ -22371,7 +22484,7 @@ function smoothScrollToTop() {
     };
     const frame = (now) => {
         const t = Math.min(1, (now - t0) / dur);
-        window.scrollTo(0, Math.round(from * (1 - ease(t))));
+        pageTo(Math.round(from * (1 - ease(t))));
         if (t < 1)
             raf = requestAnimationFrame(frame);
         else
@@ -22410,7 +22523,7 @@ function useTabReturn(resetSig, { viewKey, atDefault, toDefault }) {
             return;
         handledSigRef.current = resetSig;
         const cur = latest.current;
-        const atTop = (window.scrollY || document.documentElement.scrollTop || (wideMain() || {}).scrollTop || 0) <= 2;
+        const atTop = (pageY() || (wideMain() || {}).scrollTop || 0) <= 2;
         if (!cur.atDefault && armedRef.current !== cur.viewKey && !atTop) {
             /* 1回め：いまの表示のまま、上へ戻すだけ */
             armedRef.current = cur.viewKey;
@@ -27179,7 +27292,7 @@ function TodayScreen({ onAdd, records, onEdit, onToggleItem, onOpenDay, plans, o
         const away = !mounting && (span !== "day" || date !== t);
         /* もう上にいるなら、1回めで上へ戻しても何も起きず「反応しない」に見える。
            そのときは1回めから今日へ戻す */
-        const atTop = (window.scrollY || document.documentElement.scrollTop || 0) <= 2;
+        const atTop = pageY() <= 2;
         if (away && topArmedRef.current !== viewKey && !atTop) {
             /* 1回め：いま見ている画面のまま、上まで戻すだけ */
             topArmedRef.current = viewKey;
@@ -27634,10 +27747,10 @@ function FindScreen({ records, onEdit, onToggleItem, onDeleteMany, onPin, onSele
             return;
         const go = () => {
             try {
-                window.scrollTo({ top: 0, behavior: "smooth" });
+                (pageBox() || window).scrollTo({ top: 0, behavior: "smooth" });
             }
             catch (e) {
-                window.scrollTo(0, 0);
+                pageTo(0);
             }
         };
         /* 欄が開いて高さが決まってから動かす */
@@ -30594,6 +30707,11 @@ html { scrollbar-gutter: stable; }
    引き継ぎ元のアプリと同じく、ふつうに縦へ伸びる箱にして、画面ごと送る */
 .ft-shell { min-height: 100vh; }
 .ft-page { min-height: 100vh; }
+/* iPhone の「見える窓」がこわれたときだけの形（11.8.2〜。installPageBox が付ける）。ページは送らず、.ft-page の中で送る。
+   **ふだんの形にしないこと**（すぐ上の .ft-shell の説明）。overflow のほかに transform などを足すと、中の見出し（fixed）がこの箱を基準にしてしまう */
+html[data-ft-inner] body { overflow: hidden; }
+html[data-ft-inner] .ft-page { height: 100vh; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+html[data-ft-inner][data-ft-lock] .ft-page { overflow-y: hidden; }
 /* **記録のいちばん下が、右下の＋に隠れないようにすること。**
    ＋は下から96px・高さ56pxなので、そのぶんの逃げをとる */
 /* 下タブは、もう送る箱の外（ふつうに置いてある）ので、そのぶんの逃げは要らない。
@@ -30789,6 +30907,9 @@ button:active { transition-duration: 60ms; }
 html[data-ft-kb] [data-ft-overlay] .flex-1.overflow-y-auto::after { content: ""; display: block; flex-shrink: 0; height: var(--ft-kb, 0px); pointer-events: none; }
 /* 下タブの画面など、ページそのものの入力欄（2.16.6〜）：ページの最後にキーボードぶんの送れる余地を足す（見た目は動かない） */
 html[data-ft-kb][data-ft-kbctx="page"] body { padding-bottom: var(--ft-kb, 0px); }
+/* 箱の中で送る形では、キーボードぶんの余地も箱の中に足す（11.8.2〜） */
+html[data-ft-inner][data-ft-kb][data-ft-kbctx="page"] body { padding-bottom: 0; }
+html[data-ft-inner][data-ft-kb][data-ft-kbctx="page"] .ft-page::after { content: ""; display: block; height: var(--ft-kb, 0px); pointer-events: none; }
 html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col { padding-bottom: var(--ft-kb, 0px); }
 html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col > .flex-1.overflow-y-auto ~ .shrink-0 { position: absolute; left: 0; right: 0; bottom: 0; }
 html[data-ft-kbfix][data-ft-kbctx="overlay"] [data-ft-overlay] > div:last-child > .absolute.inset-0.flex-col > .flex-1.overflow-y-auto::after { content: ""; display: block; flex-shrink: 0; pointer-events: none; height: var(--ft-kbfoot, 0px); }
