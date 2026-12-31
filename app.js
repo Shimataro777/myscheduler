@@ -21882,7 +21882,74 @@ const KBBAR_H = 56;
             }
         }, 1500);
     };
+    /* ---- 打つ欄にフォーカスが残ったまま、キーボードだけが消えたとき（11.8.3〜。姉妹アプリ Footprints 4.0.1 と同じ直し） ----
+       起きていたこと（iPad 実機）：記録を書いている途中でほかのアプリへ移り、戻ってくると、
+       入力画面の下半分が真っ白になり、続きが見えない。
+       ほかのアプリへ移ると、キーボードは引っ込むのに、フォーカスは入力欄に残ったままになる。11.8.2 までの
+       場所を空けたままにしない備え（pollDown・次に触れたときの歯止め）は、どれも「打つ欄にフォーカスが無いこと」を
+       条件にしていたため、ひとつも働かず、キーボードぶんの場所（--ft-kb）と、送り場をキーボードの上端で終わらせる
+       印（data-ft-kbfix）が残り続けた。直し方は2段。
+         1. アプリが裏へ回る瞬間に、欄から離れて、空けた場所もその場で戻す（leaveForBackground）。
+            **戻ってから高さを測って決める形にしないこと。** 戻った直後の visualViewport は古い値や 0 を返すことがある
+         2. 裏へ回った知らせが来ない場面（iPad の画面分割で、となりのアプリへ打ちはじめたとき）のために、
+            打つ欄にフォーカスがあっても、キーボードが 0.6 秒出ていなければ場所を戻す（goneTimer）。
+            フォーカスはそのまま。キーボードがまた出れば、下の measure が空け直す */
+    let goneTimer = 0;
+    const watchGone = () => {
+        if (goneTimer)
+            return;
+        goneTimer = setTimeout(() => {
+            goneTimer = 0;
+            if (pending || !isTyping(document.activeElement) || rawKb() >= 60 || layoutShrunk())
+                return;
+            kbSeen = false;
+            lastRaw = -1;
+            setReserve(0);
+            setFix(false);
+            lowerSheets();
+        }, 600);
+    };
+    /* いまのフォーカスで、キーボードが一度でも出たか。**出る前は watchGone を働かせないこと**
+       （出てくる途中の「まだ 0」を見て、先に空けた場所を外してしまう。出ないときの片づけは onFocusIn の settle がする） */
+    let kbSeen = false;
+    const leaveForBackground = () => {
+        clearTimeout(goneTimer);
+        goneTimer = 0;
+        const a = document.activeElement;
+        const mine = pending || primed || shown > 0 || kbSeen || root.hasAttribute("data-ft-kbfix");
+        if (!mine)
+            return;
+        if (pending)
+            finishPending(false);
+        dropPrimed();
+        /* パソコン・外付けキーボード（場所を空けていない）では、ここまで来ないので、カーソルは残る */
+        if (isTyping(a) && a.blur)
+            a.blur();
+        kbSeen = false;
+        clearTimeout(settle);
+        cancelAnimationFrame(raf);
+        /* 裏へ回ると次のこまが来ないので、releaseKb のように印を1こま遅らせず、まとめて外す（画面には写らない） */
+        clearTimeout(downPoll);
+        downPoll = 0;
+        lastRaw = -1;
+        lowerSheets();
+        setReserve(0);
+        setFix(false);
+        setCtx("");
+    };
+    /* 戻ってきたとき：打つ欄にフォーカスが無いのに場所が残っていれば外す。あれば測り直す */
+    const backFromBackground = () => {
+        const a = document.activeElement;
+        if (!pending && !primed && !isTyping(a) && !isProxy(a) && (shown > 0 || root.hasAttribute("data-ft-kbfix") || ctx))
+            releaseKb();
+        else
+            measure();
+    };
     const measure = () => {
+        /* 裏にいるあいだは測らない（11.8.3〜）。iPad は裏で縦・横の両方の大きさに組み直して画面の控えを撮るので、
+           そのときの食い違った高さを「キーボード」と取りちがえ、覚えてしまう */
+        if (document.visibilityState === "hidden")
+            return;
         cancelAnimationFrame(raf);
         raf = requestAnimationFrame(() => {
             const lh = layoutHeight();
@@ -21900,7 +21967,12 @@ const KBBAR_H = 56;
                 return;
             }
             if (typing && raw >= 60) {
+                clearTimeout(goneTimer);
+                goneTimer = 0;
+                kbSeen = true;
                 rememberKb(raw);
+                if (!ctx)
+                    setCtx(ctxOf(a));
                 if (ctx !== "sheet")
                     setReserve(raw);
                 if (ctx === "overlay")
@@ -21916,8 +21988,12 @@ const KBBAR_H = 56;
                     lastRaw = lh;
                     adjustFor(a);
                 }
+                /* キーボードが出たあとで消えた（欄を移る途中の一瞬もあるので、少し待って確かめる） */
+                if (kbSeen && !layoutShrunk())
+                    watchGone();
                 return;
             }
+            kbSeen = false;
             lastRaw = -1;
             lowerSheets();
             if (raw >= 60) {
@@ -22255,9 +22331,16 @@ const KBBAR_H = 56;
         run(0);
     };
     document.addEventListener("focusout", () => scheduleHeal([350, 900, 1800]), true);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible")
-        scheduleHeal([120, 600, 1500]); });
-    window.addEventListener("pageshow", () => scheduleHeal([120, 600, 1500]));
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+            backFromBackground();
+            scheduleHeal([120, 600, 1500]);
+        }
+        else
+            leaveForBackground();
+    });
+    window.addEventListener("pagehide", leaveForBackground);
+    window.addEventListener("pageshow", () => { backFromBackground(); scheduleHeal([120, 600, 1500]); });
     window.addEventListener("orientationchange", () => scheduleHeal([400, 1000]));
     vv.addEventListener("resize", () => { if (stuckNow())
         scheduleHeal([300, 900]); });
